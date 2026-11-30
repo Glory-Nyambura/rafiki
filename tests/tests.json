@@ -1,0 +1,65 @@
+[
+  {
+    "name": "Run a possible emergency check-in",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": [
+      "watch emergency scenario",
+      "contextual assessment",
+      "30-second countdown",
+      "simulation disclosure"
+    ],
+    "description": "Verifies the simulated possible emergency starts a check-in countdown.",
+    "steps": [
+      "Open Overview",
+      "Select Possible emergency",
+      "Observe countdown"
+    ],
+    "expected": "A simulation warning and 30-second countdown appear."
+  },
+  {
+    "name": "Recognise exercise context",
+    "viewport": "desktop",
+    "covers": [
+      "exercise context",
+      "false-positive guardrail"
+    ],
+    "description": "Verifies elevated heart rate during exercise does not trigger emergency countdown.",
+    "steps": [
+      "Open Overview",
+      "Select During exercise"
+    ],
+    "expected": "146 bpm is shown and no emergency countdown appears."
+  },
+  {
+    "name": "Cancel a simulated emergency",
+    "viewport": "mobile",
+    "covers": [
+      "cancellation",
+      "event history"
+    ],
+    "description": "Verifies the user can cancel an active check-in.",
+    "steps": [
+      "Select Possible emergency",
+      "Select I'm okay",
+      "Open Event history"
+    ],
+    "expected": "The countdown disappears and a cancellation event is recorded."
+  },
+  {
+    "name": "Save emergency profile",
+    "viewport": "mobile",
+    "covers": [
+      "profile editing",
+      "local persistence"
+    ],
+    "description": "Verifies profile fields can be saved in browser storage.",
+    "steps": [
+      "Open Phone companion",
+      "Edit name and contact",
+      "Save profile",
+      "Refresh"
+    ],
+    "expected": "The saved profile values remain visible."
+  }
+]

@@ -1,0 +1,25 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+ml/datasets/raw/**
+ml/datasets/processed/**
+!ml/datasets/raw/.gitkeep
+!ml/datasets/processed/.gitkeep
+
+# TypeScript generated files
+*.tsbuildinfo
+
+# Android generated files
+**/.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
