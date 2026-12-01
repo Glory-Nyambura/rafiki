@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './services/api';
 import { getAppDeployClient, type AppDeployUser } from './services/appdeploy';
 import HealthDashboard, { type DashboardTheme } from './components/HealthDashboard';
@@ -19,7 +19,7 @@ type IconType = ComponentType<{ size?: number; className?: string }>;
 type EventKind = 'success' | 'info' | 'danger';
 type EventRecord = { id: number; time: string; title: string; detail: string; kind: EventKind };
 type WatchFaceStyle = 'classic' | 'pulse' | 'minimal';
-type WatchFaceProps = { heartRate: number; activity: string; alertStage: string; remaining: number; face: WatchFaceStyle };
+type WatchFaceProps = { heartRate: number | null; activity: string; alertStage: string; remaining: number; face: WatchFaceStyle };
 
 function WatchFace({ heartRate, activity, alertStage, remaining, face }: WatchFaceProps) {
   return (
@@ -32,7 +32,7 @@ function WatchFace({ heartRate, activity, alertStage, remaining, face }: WatchFa
             <div className="watch-topline"><span><Wifi size={12} /> CONNECTED</span><BatteryFull size={15} /></div>
             <div className="watch-time">10:08</div>
             {face !== 'minimal' && <div className="watch-date">FRIDAY · 20 NOV</div>}
-            <div className="watch-heart"><HeartPulse size={17} /><strong>{heartRate}</strong><small>BPM</small></div>
+            <div className="watch-heart"><HeartPulse size={17} /><strong>{heartRate ?? '—'}</strong><small>BPM</small></div>
             {face === 'pulse' && <svg className="watch-face-wave" viewBox="0 0 100 18" aria-hidden="true"><path d="M0 10h25l5-1 5 2 6-1 7-8 6 15 6-7h14l5 2 6-1 5 1h10" /></svg>}
             {face !== 'minimal' && <div className="watch-divider" />}
             <div className="watch-activity"><Activity size={14} /><span>{activity.toUpperCase()}</span></div>
@@ -47,6 +47,11 @@ function WatchFace({ heartRate, activity, alertStage, remaining, face }: WatchFa
   );
 }
 
+function localEmergencyAssessment(heartRate: number, activity: string, responsive: boolean): boolean {
+  const exercising = activity === 'exercise' || activity === 'exercising';
+  return heartRate >= 130 && !exercising && !responsive;
+}
+
 function StatCard({ icon: Icon, label, value, note, tone }: { icon: IconType; label: string; value: string; note: string; tone: string }) {
   return <div className="stat-card"><div className={'stat-icon ' + tone}><Icon size={17} /></div><div className="stat-copy"><span>{label}</span><strong>{value}</strong><small>{note}</small></div></div>;
 }
@@ -57,13 +62,15 @@ function App() {
   const [authError, setAuthError] = useState('');
   const [cloudRecords, setCloudRecords] = useState<HealthRecord[]>([]);
   const [cloudStatus, setCloudStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [pairingCode, setPairingCode] = useState('');
-  const [pairingExpiresAt, setPairingExpiresAt] = useState<number | null>(null);
   const [pairedDevices, setPairedDevices] = useState<Array<{id: string; name: string; lastSyncAt?: number; revokedAt?: number}>>([]);
   const [activeTab, setActiveTab] = useState('health');
   const [theme, setTheme] = useState<DashboardTheme>(() => {
     try { const saved = localStorage.getItem('rafiki-dashboard-theme'); return saved === 'ocean' || saved === 'rose' ? saved : 'rafiki'; }
     catch { return 'rafiki'; }
+  });
+  const [simulationEnabled, setSimulationEnabled] = useState(() => {
+    try { return localStorage.getItem('rafiki-simulation-mode') !== 'false'; }
+    catch { return true; }
   });
   const [watchFace, setWatchFace] = useState<WatchFaceStyle>(() => {
     try { const saved = localStorage.getItem('rafiki-watch-face'); return saved === 'pulse' || saved === 'minimal' ? saved : 'classic'; }
@@ -71,13 +78,14 @@ function App() {
   });
   const [heartRate, setHeartRate] = useState(() => {
     const today = dateKeyFromDate(new Date());
-    const latest = loadHealthRecords().filter(record => record.metric === 'heartRate' && record.quality === 'available' && dateKeyFromDate(new Date(record.timestamp)) === today).sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+    const latest = loadHealthRecords(simulationEnabled).filter(record => record.metric === 'heartRate' && record.quality === 'available' && dateKeyFromDate(new Date(record.timestamp)) === today).sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
     return latest?.value ?? 78;
   });
   const [activity, setActivity] = useState('Resting');
   const [alertStage, setAlertStage] = useState('safe');
   const [remaining, setRemaining] = useState(30);
-  const [assessment, setAssessment] = useState('No emergency detected');
+  const [assessment, setAssessment] = useState('Simulation: no emergency detected');
+  const simulationRunId = useRef(0);
   const [apiStatus, setApiStatus] = useState('Checking backend');
   const [events, setEvents] = useState<EventRecord[]>([
     { id: 1, time: '09:42 AM', title: 'Watch connected', detail: 'Rafiki simulator connected successfully.', kind: 'success' },
@@ -91,8 +99,8 @@ function App() {
   });
   const [savedNotice, setSavedNotice] = useState(false);
   const [healthRecords, setHealthRecords] = useState<HealthRecord[]>(() => [
-    ...loadHealthRecords(),
-    createHealthRecord('heartRate', 78, 'bpm', new Date(), { activity: 'Resting' }, 'simulator'),
+    ...loadHealthRecords(simulationEnabled),
+    ...(simulationEnabled ? [createHealthRecord('heartRate', 78, 'bpm', new Date(), { activity: 'Resting' }, 'simulator')] : []),
   ]);
   const [dashboardPreferences, setDashboardPreferences] = useState<DashboardPreferences>(loadDashboardPreferences);
   const [selectedHealthDate, setSelectedHealthDate] = useState(() => {
@@ -102,6 +110,7 @@ function App() {
 
   useEffect(() => { localStorage.setItem(personalProfileKey, JSON.stringify(profile)); }, [profile]);
   useEffect(() => { localStorage.setItem('rafiki-dashboard-theme', theme); }, [theme]);
+  useEffect(() => { localStorage.setItem('rafiki-simulation-mode', String(simulationEnabled)); }, [simulationEnabled]);
   useEffect(() => { localStorage.setItem('rafiki-watch-face', watchFace); }, [watchFace]);
   useEffect(() => { saveHealthRecords(healthRecords); }, [healthRecords]);
   useEffect(() => { saveDashboardPreferences(dashboardPreferences); }, [dashboardPreferences]);
@@ -125,8 +134,6 @@ function App() {
       setCloudRecords([]);
       setCloudStatus('idle');
       setPairedDevices([]);
-      setPairingCode('');
-      setPairingExpiresAt(null);
       return;
     }
     let active = true;
@@ -204,33 +211,60 @@ function App() {
   }
 
   function recordSimulatedHeartRate(value: number, context: string) {
+    if (!simulationEnabled) return;
     const reading = createHealthRecord('heartRate', value, 'bpm', new Date(), { activity: context }, 'simulator');
     setHealthRecords(items => [...items, reading]);
   }
 
   async function runScenario(type: 'normal' | 'exercise' | 'emergency') {
+    if (!simulationEnabled) return;
+    const runId = ++simulationRunId.current;
     if (type === 'normal') {
-      setHeartRate(78); setActivity('Resting'); setAlertStage('safe'); setRemaining(30); setAssessment('No emergency detected');
+      setHeartRate(78); setActivity('Resting'); setAlertStage('safe'); setRemaining(30); setAssessment('Simulation: no emergency detected');
       recordSimulatedHeartRate(78, 'Resting');
       addEvent('Normal readings restored', 'Simulated heart rate returned to a resting range.', 'success'); return;
     }
     if (type === 'exercise') {
-      setHeartRate(146); setActivity('Exercising'); setAlertStage('safe'); setRemaining(30); setAssessment('Elevated heart rate with exercise context');
+      setHeartRate(146); setActivity('Exercising'); setAlertStage('safe'); setRemaining(30); setAssessment('Simulated elevated heart rate with exercise context');
       recordSimulatedHeartRate(146, 'Exercising');
       setHealthRecords(items => [...items, createHealthRecord('exercise', 32, 'minutes', new Date(), { type: 'Walk', calories: 214, distanceKm: 4.8 }, 'simulator')]);
       addEvent('Exercise scenario started', 'Elevated heart rate is interpreted alongside active movement.', 'info'); return;
     }
     setHeartRate(148); setActivity('Still / inactive'); setAlertStage('checking'); setAssessment('Assessing simulated readings…');
     recordSimulatedHeartRate(148, 'Still / inactive');
-    let risk = true;
+    let risk = localEmergencyAssessment(148, 'still', false);
     try {
       const response = await api.post('/api/assess', { heartRate: 148, activity: 'still', responsiveness: 'unresponsive' });
-      risk = response.data?.risk === 'possible_emergency'; setApiStatus('Backend online');
-    } catch { setApiStatus('Local simulation fallback'); }
+      const result = response.data as { risk?: unknown; simulated?: unknown };
+      if (result.simulated !== true || (result.risk !== 'possible_emergency' && result.risk !== 'no_emergency')) {
+        throw new Error('Backend response was not a valid simulation assessment.');
+      }
+      risk = result.risk === 'possible_emergency';
+      setApiStatus('Backend online · simulation');
+    } catch {
+      setApiStatus('Local simulation fallback');
+    }
+    if (runId !== simulationRunId.current) return;
     if (risk) {
-      setRemaining(30); setAlertStage('countdown'); setAssessment('Possible emergency · user check-in required');
-      addEvent('Possible emergency detected', 'Simulated elevated heart rate and no-response signal started the 30-second check-in.', 'danger');
-    } else { setAlertStage('safe'); setAssessment('No emergency detected'); }
+      setRemaining(30); setAlertStage('countdown'); setAssessment('Simulated assessment: possible emergency · user check-in required');
+      addEvent('Possible simulated emergency', 'Simulated readings started the 30-second check-in. This is not a real emergency detection.', 'danger');
+    } else { setAlertStage('safe'); setAssessment('Simulated assessment: no emergency detected'); }
+  }
+
+  function toggleSimulationMode() {
+    const enabled = !simulationEnabled;
+    setSimulationEnabled(enabled);
+    if (!enabled) {
+      simulationRunId.current += 1;
+      setAlertStage('safe');
+      setRemaining(30);
+      setAssessment('Simulation paused. No real emergency assessment is running.');
+    } else {
+      setAssessment('Simulation enabled. Readings are synthetic.');
+    }
+    addEvent(enabled ? 'Simulation enabled' : 'Simulation paused', enabled
+      ? 'Synthetic sensor scenarios can be run. Physical and manual records remain separate.'
+      : 'Synthetic scenario controls are paused. Existing records were kept.');
   }
 
   function cancelAlert() {
@@ -253,7 +287,7 @@ function App() {
     setHealthRecords(items => [...items, createHealthRecord(metric, value, unit, new Date(), {}, 'manual')]);
   }
   function exportPersonalData() {
-    const payload = { exportedAt: new Date().toISOString(), profile, healthRecords, dashboardPreferences, theme, watchFace };
+    const payload = { exportedAt: new Date().toISOString(), profile, healthRecords, dashboardPreferences, theme, simulationEnabled, watchFace };
     const file = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -263,51 +297,17 @@ function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function deletePersonalData() {
-    for (const key of [personalProfileKey, healthRecordsKey, dashboardPrefsKey, selectedDateKey, 'rafiki-dashboard-theme', 'rafiki-watch-face']) localStorage.removeItem(key);
+    for (const key of [personalProfileKey, healthRecordsKey, dashboardPrefsKey, selectedDateKey, 'rafiki-dashboard-theme', 'rafiki-simulation-mode', 'rafiki-watch-face']) localStorage.removeItem(key);
     setProfile({ ...defaultPersonalProfile });
     setHealthRecords([]);
     setDashboardPreferences({ ...defaultDashboardPreferences, visible: [...defaultDashboardPreferences.visible], order: [...defaultDashboardPreferences.order], reminders: { ...defaultDashboardPreferences.reminders } });
     setSelectedHealthDate(dateKeyFromDate(new Date()));
     setTheme('rafiki');
+    setSimulationEnabled(true);
     setWatchFace('classic');
     setHeartRate(78);
     setActivity('Resting');
     setEvents([]);
-  }
-
-  async function signIn() {
-    setAuthError('');
-    try {
-      const client = await getAppDeployClient();
-      await client.auth.signInWithRedirect();
-    } catch {
-      setAuthError('Could not start secure sign-in. Please try again or continue in demonstration mode.');
-    }
-  }
-
-  async function signOut() {
-    try {
-      const client = await getAppDeployClient();
-      await client.auth.signOut();
-      setAuthUser(null);
-      setAuthState('signedOut');
-      setCloudRecords([]);
-    } catch {
-      setAuthError('Could not sign out. Please try again.');
-    }
-  }
-
-  async function generatePairingCode() {
-    setAuthError('');
-    try {
-      const response = await api.post('/api/pairing/codes', {});
-      const payload = response.data as { code?: string; expiresInSeconds?: number };
-      if (!payload.code) throw new Error('No pairing code returned');
-      setPairingCode(payload.code);
-      setPairingExpiresAt(Date.now() + (payload.expiresInSeconds || 600) * 1000);
-    } catch {
-      setAuthError('Could not create a pairing code. Confirm database tables and backend deployment are configured.');
-    }
   }
 
   async function revokePairedDevice(deviceRecordId: string) {
@@ -333,9 +333,9 @@ function App() {
     <div className={`app-shell theme-${theme}`}>
       <header className="topbar">
         <div className="brand"><div className="brand-mark"><Shield size={21} /></div><div><div className="brand-name">rafiki<span>.</span></div><div className="brand-subtitle">PERSONAL HEALTH & SAFETY</div></div></div>
-        <div className="topbar-right"><span className="prototype-pill"><span className="pulse-dot" /> DEMONSTRATION</span><span className="backend-status"><span className="status-dot" /> {apiStatus}</span>{authState === 'signedIn' ? <><span className="backend-status">{authUser?.email || authUser?.name || 'Signed in'}</span>{pairingCode ? <span className="backend-status">Pairing code: <strong>{pairingCode}</strong>{pairingExpiresAt ? ` · ${Math.max(0, Math.ceil((pairingExpiresAt - Date.now()) / 60000))} min` : ''}</span> : null}<button className="button button-outline" onClick={generatePairingCode}>Generate pairing code</button><button className="button button-outline" onClick={signOut}>Sign out</button></> : <button className="button button-outline" onClick={signIn} disabled={authState === 'restoring' || authState === 'unavailable'}>{authState === 'restoring' ? 'Restoring account…' : 'Sign in to sync'}</button>}<div className="avatar">{profile.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'U'}</div></div>
+        <div className="topbar-right"><span className="prototype-pill" title="This prototype is for controlled demonstration only"><span className="pulse-dot" /> DEMONSTRATION</span><button type="button" className={`button button-outline simulation-toggle ${simulationEnabled ? 'is-on' : 'is-off'}`} aria-pressed={simulationEnabled} onClick={toggleSimulationMode}>Simulation {simulationEnabled ? 'On' : 'Off'}</button><span className="backend-status"><span className="status-dot" /> {apiStatus}</span><span className="backend-status">Sync unavailable · backend pending</span><div className="avatar">{profile.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'U'}</div></div>
       </header>
-      {authState === 'unavailable' && <div className="health-summary-strip"><span>Account sync is unavailable in this local demonstration. Sign-in is only enabled on the AppDeploy-hosted app.</span></div>}
+      {authState === 'unavailable' && <div className="health-summary-strip"><span>Account synchronisation is not available yet. Rafiki is using the local prototype only until the independent backend is deployed.</span></div>}
       {authError && <div className="health-summary-strip" role="alert">{authError}</div>}
       <div className="workspace">
         <aside className="sidebar"><div className="sidebar-label">WORKSPACE</div><nav>
@@ -343,23 +343,23 @@ function App() {
         </nav>
         <div className="sidebar-bottom"><div className="sidebar-note-icon"><ShieldCheck size={17} /></div><strong>Built around your safety</strong><p>Your information stays under your control. This prototype uses simulated data only.</p><span className="version-label">PROTOTYPE V1.0</span></div></aside>
         <main className="main-content">
-          {activeTab === 'health' && <HealthDashboard records={healthRecords} deviceRecords={cloudRecords} pairedDevices={pairedDevices} onRevokeDevice={revokePairedDevice} setRecords={setHealthRecords} selectedDate={selectedHealthDate} setSelectedDate={setSelectedHealthDate} preferences={dashboardPreferences} setPreferences={setDashboardPreferences} currentHeartRate={heartRate} activity={activity} cloudStatus={cloudStatus} signedIn={authState === 'signedIn'} />}
+          {activeTab === 'health' && <HealthDashboard records={healthRecords} deviceRecords={cloudRecords} pairedDevices={pairedDevices} onRevokeDevice={revokePairedDevice} setRecords={setHealthRecords} selectedDate={selectedHealthDate} setSelectedDate={setSelectedHealthDate} preferences={dashboardPreferences} setPreferences={setDashboardPreferences} simulationEnabled={simulationEnabled} cloudStatus={cloudStatus} signedIn={authState === 'signedIn'} />}
           {activeTab === 'profile' && <MyProfile profile={profile} onChange={updateProfile} onSave={saveProfile} savedNotice={savedNotice} preferences={dashboardPreferences} onPreferencesChange={setDashboardPreferences} records={healthRecords} onRecordMetric={recordProfileMetric} theme={theme} onThemeChange={setTheme} onExport={exportPersonalData} onDelete={deletePersonalData} />}
           {activeTab === 'overview' && <>
             <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL COMPANION</div><h1>Good morning, {profile.name.split(' ')[0] || 'Alex'}.</h1><p>Here is your Rafiki system at a glance.</p></div><div className="date-chip"><Clock3 size={15} /> Friday, 20 November 2026</div></div>
-            {isAlert && <div className={'alert-banner ' + (alertStage === 'escalated' ? 'alert-critical' : '')}><div className="alert-banner-icon"><AlertTriangle size={20} /></div><div className="alert-banner-copy"><strong>{alertStage === 'escalated' ? 'Simulated emergency workflow active' : 'Rafiki needs to check in with you'}</strong><span>{alertStage === 'escalated' ? 'This is a simulation. No emergency services or contacts have been called.' : 'A possible emergency was detected. Cancel if you are okay, or confirm that you need help.'}</span></div>{alertStage === 'countdown' && <div className="countdown-chip">{String(remaining).padStart(2, '0')}s</div>}{alertStage === 'countdown' && <button className="button button-light" onClick={cancelAlert}>I'm okay</button>}{alertStage === 'countdown' && <button className="button button-danger" onClick={confirmEmergency}>Need help</button>}</div>}
+            {isAlert && <div className={'alert-banner ' + (alertStage === 'escalated' ? 'alert-critical' : '')}><div className="alert-banner-icon"><AlertTriangle size={20} /></div><div className="alert-banner-copy"><strong>{alertStage === 'escalated' ? 'Simulated emergency workflow active' : 'Simulated check-in is running'}</strong><span>{alertStage === 'escalated' ? 'This is a simulation. No emergency services or contacts have been called.' : 'A simulated assessment requested a check-in. This is not a real emergency detection.'}</span></div>{alertStage === 'countdown' && <div className="countdown-chip">{String(remaining).padStart(2, '0')}s</div>}{alertStage === 'countdown' && <button className="button button-light" onClick={cancelAlert}>I'm okay</button>}{alertStage === 'countdown' && <button className="button button-danger" onClick={confirmEmergency}>Need help</button>}</div>}
             <div className="stats-grid">
-              <StatCard icon={HeartPulse} label="HEART RATE" value={heartRate + ' bpm'} note={activity} tone="rose" />
-              <StatCard icon={Activity} label="ACTIVITY" value={activity} note="Simulated movement" tone="blue" />
+              <StatCard icon={HeartPulse} label="HEART RATE" value={simulationEnabled ? `${heartRate} bpm` : 'Paused'} note={simulationEnabled ? `Simulated · ${activity}` : 'Simulation mode off'} tone="rose" />
+              <StatCard icon={Activity} label="ACTIVITY" value={simulationEnabled ? activity : 'Paused'} note="Simulated movement" tone="blue" />
               <StatCard icon={ShieldCheck} label="SAFETY STATUS" value={isAlert ? 'Attention' : 'All clear'} note={assessment} tone={isAlert ? 'amber' : 'green'} />
               <StatCard icon={BatteryFull} label="WATCH BATTERY" value="86%" note="Simulated battery" tone="violet" />
             </div>
             <div className="overview-grid">
-              <section className="panel watch-panel"><div className="panel-heading"><div><span className="eyebrow">DEVICE PREVIEW</span><h2>Your Rafiki watch</h2></div><span className="connected-label"><span className="status-dot" /> Connected</span></div><WatchFace heartRate={heartRate} activity={activity} alertStage={alertStage} remaining={remaining} face={watchFace} /><div className="watch-caption">Round smartwatch · Interactive simulation</div><button className="text-button" onClick={() => setActiveTab('watch')}>Open watch controls <ArrowUpRight size={15} /></button></section>
+              <section className="panel watch-panel"><div className="panel-heading"><div><span className="eyebrow">DEVICE PREVIEW</span><h2>Your Rafiki watch</h2></div><span className="connected-label"><span className="status-dot" /> Simulation</span></div><WatchFace heartRate={simulationEnabled ? heartRate : null} activity={activity} alertStage={alertStage} remaining={remaining} face={watchFace} /><div className="watch-caption">Round smartwatch · Interactive simulation</div><button className="text-button" onClick={() => setActiveTab('watch')}>Open watch controls <ArrowUpRight size={15} /></button></section>
               <section className="panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TEST ENVIRONMENT</span><h2>Try a scenario</h2></div><span className="simulation-tag">SIMULATED</span></div><p className="panel-intro">Change the watch readings to see how Rafiki responds to different situations.</p>
-                <button className="scenario-button" onClick={() => runScenario('normal')}><span className="scenario-icon calm"><CheckCircle2 size={18} /></span><span><strong>Normal activity</strong><small>Resting · 78 bpm · Responsive</small></span><ChevronRight size={17} /></button>
-                <button className="scenario-button" onClick={() => runScenario('exercise')}><span className="scenario-icon exercise"><Activity size={18} /></span><span><strong>During exercise</strong><small>Active · 146 bpm · Responsive</small></span><ChevronRight size={17} /></button>
-                <button className="scenario-button" onClick={() => runScenario('emergency')}><span className="scenario-icon danger"><AlertTriangle size={18} /></span><span><strong>Possible emergency</strong><small>Still · 148 bpm · No response</small></span><ChevronRight size={17} /></button>
+                <button className="scenario-button" disabled={!simulationEnabled} onClick={() => runScenario('normal')}><span className="scenario-icon calm"><CheckCircle2 size={18} /></span><span><strong>Normal activity</strong><small>Resting · 78 bpm · Responsive</small></span><ChevronRight size={17} /></button>
+                <button className="scenario-button" disabled={!simulationEnabled} onClick={() => runScenario('exercise')}><span className="scenario-icon exercise"><Activity size={18} /></span><span><strong>During exercise</strong><small>Active · 146 bpm · Responsive</small></span><ChevronRight size={17} /></button>
+                <button className="scenario-button" disabled={!simulationEnabled} onClick={() => runScenario('emergency')}><span className="scenario-icon danger"><AlertTriangle size={18} /></span><span><strong>Possible emergency</strong><small>Still · 148 bpm · No response</small></span><ChevronRight size={17} /></button>
                 <div className="assessment-box"><div className="assessment-indicator"><span className={isAlert ? 'danger-dot' : 'status-dot'} /></div><div><strong>Context assessment</strong><p>{assessment}</p></div></div>
               </section>
             </div>
@@ -371,13 +371,13 @@ function App() {
 
           {activeTab === 'watch' && <>
             <div className="page-heading"><div><div className="eyebrow">DEVICE LAB</div><h1>Watch simulator</h1><p>Explore the round watch interface and change its simulated sensor inputs.</p></div><span className="simulation-tag">NO PHYSICAL WATCH REQUIRED</span></div>
-            <div className="watch-lab-grid"><section className="panel watch-lab-preview"><WatchFace heartRate={heartRate} activity={activity} alertStage={alertStage} remaining={remaining} face={watchFace} /><h2>Rafiki round watch</h2><p>Always-on style display · Simulated sensors</p></section>
-              <section className="panel controls-panel"><span className="eyebrow">SENSOR CONTROLS</span><h2>Simulate watch readings</h2><div className="control-row"><div><strong>Heart rate</strong><small>Beats per minute</small></div><strong className="control-value">{heartRate} bpm</strong></div>
+            <div className="watch-lab-grid"><section className="panel watch-lab-preview"><WatchFace heartRate={simulationEnabled ? heartRate : null} activity={activity} alertStage={alertStage} remaining={remaining} face={watchFace} /><h2>Rafiki round watch</h2><p>Always-on style display · Simulated sensors</p></section>
+              <section className="panel controls-panel"><span className="eyebrow">SENSOR CONTROLS</span><h2>Simulate watch readings</h2><div className="control-row"><div><strong>Heart rate</strong><small>{simulationEnabled ? 'Beats per minute · simulated' : 'Simulation mode is off'}</small></div><strong className="control-value">{simulationEnabled ? `${heartRate} bpm` : 'Paused'}</strong></div>
                 <div className="watch-face-picker"><span className="eyebrow">WATCH FACE</span><div className="choice-row">{([{ id: 'classic', label: 'Classic' }, { id: 'pulse', label: 'Pulse' }, { id: 'minimal', label: 'Minimal' }] as { id: WatchFaceStyle; label: string }[]).map(option => <button key={option.id} className={'choice-button ' + (watchFace === option.id ? 'selected' : '')} onClick={() => setWatchFace(option.id)}>{option.label}</button>)}</div></div>
-                <input aria-label="Simulated heart rate" type="range" min="45" max="190" value={heartRate} onChange={event => { const value = Number(event.target.value); setHeartRate(value); recordSimulatedHeartRate(value, activity); setAlertStage('safe'); setAssessment('Manual sensor adjustment'); }} />
+                <input aria-label="Simulated heart rate" type="range" min="45" max="190" value={heartRate} disabled={!simulationEnabled} onChange={event => { const value = Number(event.target.value); setHeartRate(value); recordSimulatedHeartRate(value, activity); setAlertStage('safe'); setAssessment('Manual simulated sensor adjustment'); }} />
                 <div className="range-labels"><span>45 bpm</span><span>190 bpm</span></div><div className="control-row"><div><strong>Activity context</strong><small>What is the wearer doing?</small></div></div>
-                <div className="choice-row">{['Resting', 'Exercising', 'Still / inactive'].map(choice => <button key={choice} className={'choice-button ' + (activity === choice ? 'selected' : '')} onClick={() => setActivity(choice)}>{choice}</button>)}</div>
-                <div className="control-actions"><button className="button button-primary" onClick={() => runScenario('emergency')}>Run emergency scenario</button><button className="button button-outline" onClick={() => runScenario('normal')}>Reset readings</button></div><p className="helper-note"><ShieldCheck size={14} /> Readings are synthetic and are not medical measurements.</p>
+                <div className="choice-row">{['Resting', 'Exercising', 'Still / inactive'].map(choice => <button key={choice} disabled={!simulationEnabled} className={'choice-button ' + (activity === choice ? 'selected' : '')} onClick={() => setActivity(choice)}>{choice}</button>)}</div>
+                <div className="control-actions"><button className="button button-primary" disabled={!simulationEnabled} onClick={() => runScenario('emergency')}>Run emergency scenario</button><button className="button button-outline" disabled={!simulationEnabled} onClick={() => runScenario('normal')}>Reset readings</button></div><p className="helper-note"><ShieldCheck size={14} /> Readings are synthetic and are not medical measurements.</p>
               </section></div>
             {isAlert && <div className="panel alert-actions"><div><strong>{alertStage === 'countdown' ? 'Check-in countdown is running' : 'Simulated emergency is active'}</strong><p>{alertStage === 'countdown' ? 'Cancel the alert if the wearer is okay, or confirm that help is needed.' : 'The simulated workflow has been activated.'}</p></div>{alertStage === 'countdown' && <><button className="button button-light" onClick={cancelAlert}>I'm okay</button><button className="button button-danger" onClick={confirmEmergency}>Need help</button></>}</div>}
           </>}
@@ -388,7 +388,7 @@ function App() {
               <div className="companion-dashboard-header"><div className="companion-brand"><span className="companion-brand-mark"><Shield size={16} /></span><span>rafiki<span>.</span></span></div><span className="companion-sync"><i /> WATCH CONNECTED</span></div>
               <div className="companion-greeting"><div><span>FRIDAY, 20 NOVEMBER</span><h2>Hi, {profile.name.split(' ')[0] || 'Alex'} <span>✦</span></h2><p>Here’s how your day is looking.</p></div><div className="companion-greeting-avatar">{(profile.name || 'A').slice(0, 1).toUpperCase()}</div></div>
               <div className="companion-cards">
-                <article className="companion-card health-card"><div className="companion-card-top"><span className="companion-card-label"><HeartPulse size={14} /> HEALTH DATA</span><span className="companion-live-tag"><i /> LIVE SIM</span></div><div className="health-reading"><strong>{heartRate}</strong><span>bpm</span></div><div className="health-context"><span className="health-pulse-line"><svg viewBox="0 0 220 54" role="img" aria-label="Illustrative heart rate waveform"><path d="M0 31h37l9-2 7 3 8-1 8-21 8 37 8-19h16l8 3 7-1 8-2 8-2 9 2 7-1 9-2 6 2 7-1 5 2h30" /></svg></span><span>{activity} <small>· simulated</small></span></div><div className="health-footer"><span><span className="health-dot" /> Heart rate</span><strong>{isAlert ? 'Check-in needed' : 'Within your usual range'}</strong></div></article>
+                <article className="companion-card health-card"><div className="companion-card-top"><span className="companion-card-label"><HeartPulse size={14} /> HEALTH DATA</span><span className="companion-live-tag"><i /> {simulationEnabled ? 'SIMULATION ON' : 'SIMULATION OFF'}</span></div><div className="health-reading"><strong>{simulationEnabled ? heartRate : '—'}</strong><span>bpm</span></div><div className="health-context"><span className="health-pulse-line"><svg viewBox="0 0 220 54" role="img" aria-label="Illustrative heart rate waveform"><path d="M0 31h37l9-2 7 3 8-1 8-21 8 37 8-19h16l8 3 7-1 8-2 8-2 9 2 7-1 9-2 6 2 7-1 5 2h30" /></svg></span><span>{simulationEnabled ? activity : 'Simulation paused'} <small>· simulated</small></span></div><div className="health-footer"><span><span className="health-dot" /> Heart rate</span><strong>{isAlert ? 'Simulated check-in' : simulationEnabled ? 'Simulated reading' : 'Simulation paused'}</strong></div></article>
                 <article className="companion-card exercise-card"><div className="companion-card-top"><span className="companion-card-label"><Activity size={14} /> EXERCISE RECORD</span><span className="exercise-date">TODAY</span></div><div className="exercise-summary"><div><strong>32<span> min</span></strong><small>Active time</small></div><div className="exercise-divider" /><div><strong>4.8<span> km</span></strong><small>Distance</small></div></div><div className="exercise-progress"><span /></div><div className="exercise-footer"><span><Activity size={13} /> {activity === 'Resting' ? 'Ready when you are' : activity}</span><button onClick={() => setActiveTab('watch')} aria-label="Open activity controls"><ArrowUpRight size={15} /></button></div><small className="companion-disclaimer">Illustrative demo workout</small></article>
                 <article className="companion-card device-card"><div className="companion-card-top"><span className="companion-card-label"><Watch size={14} /> DEVICE MANAGEMENT</span><button className="device-more" onClick={() => setActiveTab('watch')} aria-label="Manage connected watch"><ArrowUpRight size={14} /></button></div><div className="device-visual"><div className="device-watch"><Watch size={40} strokeWidth={1.4} /></div><div><strong>Rafiki Watch</strong><span><i /> Connected</span></div></div><div className="device-battery"><span><BatteryFull size={14} /> Battery</span><strong>86%</strong></div><div className="device-battery-track"><span /></div><button className="device-manage" onClick={() => setActiveTab('watch')}>Manage device <ChevronRight size={14} /></button></article>
               </div>

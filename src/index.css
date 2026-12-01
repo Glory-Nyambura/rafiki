@@ -49,3 +49,651 @@
 @media(max-width:760px){.profile-page-heading{align-items:flex-start;flex-direction:column}.profile-page-heading h1{font-size:23px}.profile-privacy-status{align-self:stretch}.profile-layout{grid-template-columns:1fr}.profile-section{padding:15px}.profile-side-column{grid-template-columns:1fr 1fr;align-items:start}.data-management-section{grid-column:1/-1}}
 @media(max-width:480px){.profile-side-column{grid-template-columns:1fr}.data-management-section{grid-column:auto}.profile-input-grid{grid-template-columns:1fr;gap:10px}.profile-field-wide{grid-column:auto}.profile-goal-grid{grid-template-columns:1fr}.profile-goal-grid label{grid-template-columns:1fr auto;align-items:center}.profile-goal-grid label>div{min-width:170px}.profile-form-actions{align-items:flex-start;flex-direction:column}.profile-form-actions .button{width:100%}}
 @media(max-width:390px){.companion-card{padding:12px}.companion-card-label{font-size:7px}.companion-greeting{padding:13px 0}.companion-sync{font-size:7px}}
+
+.app-shell {
+  --ui-page: #f4f6f8;
+  --ui-surface: #fff;
+  --ui-surface-muted: #f5f8f7;
+  --ui-ink: #202b36;
+  --ui-muted: #7b8792;
+  --ui-border: #e8edf0;
+  --ui-accent: #167c68;
+  --ui-accent-strong: #0d5f50;
+  --ui-accent-soft: #e9f5f1;
+  --ui-accent-border: #b4d8cb;
+  --ui-card-radius: 12px;
+  --ui-control-radius: 8px;
+  min-height: 100vh;
+  background: var(--ui-page);
+  color: var(--ui-ink);
+  font-family: 'DM Sans', sans-serif;
+}
+
+.app-shell.theme-ocean {
+  --ui-accent: #197ba8;
+  --ui-accent-strong: #125f85;
+  --ui-accent-soft: #e8f4f8;
+  --ui-accent-border: #94c8dc;
+}
+
+.app-shell.theme-rose {
+  --ui-accent: #bd647f;
+  --ui-accent-strong: #974a63;
+  --ui-accent-soft: #faeef2;
+  --ui-accent-border: #e4adc0;
+}
+
+.app-shell h1,
+.app-shell h2,
+.app-shell h3,
+.app-shell .brand-name,
+.app-shell .stat-copy strong {
+  color: var(--ui-ink);
+  font-family: Manrope, sans-serif;
+}
+
+.app-shell .topbar,
+.app-shell .sidebar,
+.app-shell .panel,
+.app-shell .health-panel,
+.app-shell .metric-card,
+.app-shell .date-chip,
+.app-shell .profile-theme-option,
+.app-shell .profile-goal-grid label,
+.app-shell .health-modal,
+.app-shell .health-calendar-popover {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.app-shell .panel,
+.app-shell .health-panel,
+.app-shell .metric-card,
+.app-shell .companion-dashboard,
+.app-shell .companion-card,
+.app-shell .profile-theme-option {
+  border-radius: var(--ui-card-radius);
+}
+
+.app-shell .topbar {
+  border-bottom-color: var(--ui-border);
+}
+
+.app-shell .sidebar {
+  border-right-color: var(--ui-border);
+}
+
+.app-shell .sidebar-bottom,
+.app-shell .health-range-tabs {
+  border-color: var(--ui-border);
+  background: var(--ui-surface-muted);
+}
+
+.app-shell .nav-item.active,
+.app-shell .choice-button.selected,
+.app-shell .health-range-tabs button.selected,
+.app-shell .profile-theme-option.selected {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .nav-item:hover,
+.app-shell .text-button,
+.app-shell .health-link-button,
+.app-shell .health-back-button,
+.app-shell .profile-theme-option>svg,
+.app-shell .health-theme-control svg,
+.app-shell .profile-subsection-heading svg {
+  color: var(--ui-accent);
+}
+
+.app-shell .button-primary,
+.app-shell .brand-mark {
+  background: var(--ui-accent);
+}
+
+.app-shell .button-primary:hover {
+  background: var(--ui-accent-strong);
+}
+
+.app-shell .button-outline,
+.app-shell .button-light,
+.app-shell .choice-button,
+.app-shell .health-theme-control {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.app-shell .profile-input-grid input,
+.app-shell .profile-input-grid select,
+.app-shell .profile-input-grid textarea,
+.app-shell .profile-goal-grid input {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+}
+
+.app-shell .profile-input-grid input:focus,
+.app-shell .profile-input-grid select:focus,
+.app-shell .profile-input-grid textarea:focus,
+.app-shell .profile-goal-grid input:focus,
+.app-shell :focus-visible {
+  border-color: var(--ui-accent);
+  outline-color: var(--ui-accent);
+}
+
+.app-shell .health-summary-strip {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+}
+
+.app-shell .health-summary-strip strong,
+.app-shell .health-panel-header h2 svg,
+.app-shell .profile-section-icon,
+.app-shell .profile-privacy-status {
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .profile-section-icon,
+.app-shell .profile-privacy-status {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+}
+
+.app-shell .companion-dashboard {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  box-shadow: none;
+  color: var(--ui-ink);
+}
+
+.app-shell .companion-dashboard:after {
+  display: none;
+}
+
+.app-shell .companion-dashboard-header,
+.app-shell .health-footer,
+.app-shell .device-manage {
+  border-color: var(--ui-border);
+}
+
+.app-shell .companion-brand>span:last-child>span,
+.app-shell .companion-greeting h2 span,
+.app-shell .companion-card-label svg,
+.app-shell .exercise-footer svg,
+.app-shell .device-battery svg,
+.app-shell .device-manage svg {
+  color: var(--ui-accent);
+}
+
+.app-shell .companion-brand-mark,
+.app-shell .companion-greeting-avatar,
+.app-shell .device-watch {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .companion-sync,
+.app-shell .companion-greeting>div:first-child>span,
+.app-shell .companion-greeting p,
+.app-shell .companion-card-label,
+.app-shell .companion-live-tag,
+.app-shell .companion-dashboard small,
+.app-shell .health-context,
+.app-shell .health-footer,
+.app-shell .exercise-date,
+.app-shell .exercise-summary strong span,
+.app-shell .exercise-summary small,
+.app-shell .exercise-footer,
+.app-shell .device-visual span,
+.app-shell .device-battery,
+.app-shell .device-battery strong,
+.app-shell .device-manage {
+  color: var(--ui-muted);
+}
+
+.app-shell .companion-greeting h2,
+.app-shell .companion-card strong,
+.app-shell .health-reading strong,
+.app-shell .exercise-summary strong,
+.app-shell .device-visual strong {
+  color: var(--ui-ink);
+}
+
+.app-shell .companion-card {
+  border-color: var(--ui-border);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+
+.app-shell .companion-sync i,
+.app-shell .companion-live-tag i,
+.app-shell .device-visual span i {
+  background: var(--ui-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 15%, transparent);
+}
+
+.app-shell .health-footer,
+.app-shell .device-manage {
+  border-top: 1px solid var(--ui-border);
+}
+
+.app-shell .exercise-divider {
+  background: var(--ui-border);
+}
+
+.app-shell .exercise-progress,
+.app-shell .device-battery-track {
+  background: var(--ui-accent-soft);
+}
+
+.app-shell .exercise-progress span,
+.app-shell .device-battery-track span {
+  background: var(--ui-accent);
+}
+
+.app-shell .exercise-footer button,
+.app-shell .device-more {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .companion-safety-note {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .companion-safety-note>span,
+.app-shell .companion-safety-note small,
+.app-shell .companion-safety-note>svg:last-child {
+  color: var(--ui-muted);
+}
+
+.app-shell {
+  --green: var(--ui-accent);
+  --green-dark: var(--ui-accent-strong);
+  --soft-green: var(--ui-accent-soft);
+  --ui-source-device: var(--ui-accent);
+  --ui-source-manual: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-ink));
+  --ui-source-simulator: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-muted));
+  --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 22%, transparent);
+  --ui-watch-highlight: color-mix(in srgb, var(--ui-accent) 45%, white);
+}
+
+.app-shell,
+.app-shell .workspace {
+  background: var(--ui-page);
+  color: var(--ui-ink);
+}
+
+.app-shell .topbar,
+.app-shell .sidebar,
+.app-shell .stat-card,
+.app-shell .panel,
+.app-shell .health-panel,
+.app-shell .metric-card,
+.app-shell .date-chip,
+.app-shell .icon-button,
+.app-shell .scenario-button,
+.app-shell .choice-button,
+.app-shell .profile-theme-option,
+.app-shell .health-modal,
+.app-shell .health-calendar-popover,
+.app-shell .profile-data-action {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-ink);
+}
+
+.app-shell .topbar,
+.app-shell .sidebar,
+.app-shell .panel,
+.app-shell .health-panel,
+.app-shell .metric-card,
+.app-shell .stat-card,
+.app-shell .profile-section,
+.app-shell .companion-dashboard,
+.app-shell .companion-card {
+  box-shadow: none;
+}
+
+.app-shell .sidebar-bottom,
+.app-shell .assessment-box,
+.app-shell .profile-goal-grid label,
+.app-shell .health-range-tabs,
+.app-shell .health-calendar-popover,
+.app-shell .health-calendar-heading {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface-muted);
+}
+
+.app-shell h1,
+.app-shell h2,
+.app-shell h3,
+.app-shell strong,
+.app-shell .brand-name,
+.app-shell .stat-copy strong,
+.app-shell .profile-detail strong,
+.app-shell .event-row-copy strong {
+  color: var(--ui-ink);
+}
+
+.app-shell .eyebrow,
+.app-shell .sidebar-label,
+.app-shell .page-heading p,
+.app-shell .profile-page-heading p,
+.app-shell .profile-section-heading p,
+.app-shell .profile-goal-note,
+.app-shell .profile-form-actions>span,
+.app-shell .stat-copy span,
+.app-shell .stat-copy small,
+.app-shell .mini-event p,
+.app-shell .mini-event small,
+.app-shell .event-row-copy p,
+.app-shell .event-row time,
+.app-shell .watch-caption,
+.app-shell .panel-intro,
+.app-shell .range-labels,
+.app-shell .helper-note {
+  color: var(--ui-muted);
+}
+
+.app-shell .brand-mark,
+.app-shell .button-primary,
+.app-shell .metric-progress i,
+.app-shell .exercise-progress span,
+.app-shell .device-battery-track span,
+.app-shell .companion-sync i,
+.app-shell .companion-live-tag i,
+.app-shell .device-visual span i {
+  background-color: var(--ui-accent);
+}
+
+.app-shell .button-primary:hover {
+  background-color: var(--ui-accent-strong);
+}
+
+.app-shell .button-outline,
+.app-shell .button-light,
+.app-shell .icon-button,
+.app-shell .choice-button,
+.app-shell .health-theme-control,
+.app-shell .health-calendar-control,
+.app-shell .health-today-button,
+.app-shell .water-actions button,
+.app-shell .record-period-button {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-ink);
+}
+
+.app-shell .button-outline:hover,
+.app-shell .button-light:hover,
+.app-shell .choice-button:hover,
+.app-shell .health-today-button:hover,
+.app-shell .health-calendar-control:hover,
+.app-shell .water-actions button:hover,
+.app-shell .record-period-button:hover {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .nav-item,
+.app-shell .choice-button,
+.app-shell .health-range-tabs button,
+.app-shell .profile-theme-option,
+.app-shell .simulation-toggle {
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.app-shell .nav-item.active,
+.app-shell .choice-button.selected,
+.app-shell .health-range-tabs button.selected,
+.app-shell .profile-theme-option.selected,
+.app-shell .simulation-toggle.is-on {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .nav-item {
+  color: var(--ui-muted);
+}
+
+.app-shell .brand-name span,
+.app-shell .avatar,
+.app-shell .connected-label,
+.app-shell .health-link-button:hover,
+.app-shell .health-back-button:hover {
+  color: var(--ui-accent);
+}
+
+.app-shell .avatar {
+  background-color: var(--ui-accent-soft);
+}
+
+.app-shell .nav-item:hover,
+.app-shell .text-button,
+.app-shell .health-link-button,
+.app-shell .health-back-button,
+.app-shell .profile-subsection-heading svg,
+.app-shell .profile-data-action,
+.app-shell .profile-theme-option>svg,
+.app-shell .health-customize-button {
+  color: var(--ui-accent);
+}
+
+.app-shell .nav-item.active,
+.app-shell .nav-item:hover,
+.app-shell .choice-button.selected,
+.app-shell .health-range-tabs button.selected,
+.app-shell .profile-theme-option.selected,
+.app-shell .simulation-toggle.is-on {
+  border-radius: var(--ui-control-radius);
+}
+
+.app-shell input:not([type="checkbox"]):not([type="range"]),
+.app-shell select,
+.app-shell textarea,
+.app-shell .profile-goal-grid input {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-ink);
+}
+
+.app-shell input:not([type="checkbox"]):not([type="range"]):focus,
+.app-shell select:focus,
+.app-shell textarea:focus,
+.app-shell .profile-goal-grid input:focus,
+.app-shell :focus-visible {
+  border-color: var(--ui-accent);
+  outline-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+.app-shell input[type="range"] {
+  accent-color: var(--ui-accent);
+}
+
+.app-shell .metric-icon,
+.app-shell .summary-indicator,
+.app-shell .health-title-icon,
+.app-shell .health-simulated-label i,
+.app-shell .health-theme-control svg,
+.app-shell .stat-icon,
+.app-shell .profile-section-icon,
+.app-shell .profile-privacy-status,
+.app-shell .companion-brand-mark,
+.app-shell .companion-greeting-avatar,
+.app-shell .device-watch,
+.app-shell .quick-action-icon,
+.app-shell .health-empty>span {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .current-reading-note i {
+  background-color: var(--ui-source-simulator);
+}
+
+.app-shell .current-reading-note.source-device i {
+  background-color: var(--ui-source-device);
+}
+
+.app-shell .current-reading-note.source-manual i {
+  background-color: var(--ui-source-manual);
+}
+
+.app-shell .health-summary-strip,
+.app-shell .companion-safety-note {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+}
+
+.app-shell .health-summary-strip strong,
+.app-shell .health-panel-header h2 svg,
+.app-shell .profile-section-icon,
+.app-shell .profile-privacy-status {
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .chart-gridline,
+.app-shell .health-bars .health-bar-track,
+.app-shell .metric-sparkline-baseline,
+.app-shell .metric-progress,
+.app-shell .exercise-progress,
+.app-shell .device-battery-track,
+.app-shell .watch-divider {
+  background-color: var(--ui-border);
+  stroke: var(--ui-border);
+}
+
+.app-shell .chart-axis-label,
+.app-shell .health-bar-label,
+.app-shell .metric-no-trend,
+.app-shell .heart-summary span,
+.app-shell .detail-stat-row span {
+  fill: var(--ui-muted);
+  color: var(--ui-muted);
+}
+
+.app-shell .chart-gridline {
+  stroke: var(--ui-border);
+}
+
+.app-shell .health-bar-track {
+  background-color: var(--ui-surface-muted);
+}
+
+.app-shell .health-bars .health-bar-track span {
+  border-radius: 4px 4px 0 0;
+}
+
+.app-shell .metric-card:hover,
+.app-shell .scenario-button:hover {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-surface-muted);
+}
+
+.app-shell .scenario-button:disabled,
+.app-shell .choice-button:disabled,
+.app-shell .control-actions .button:disabled,
+.app-shell input:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.app-shell .watch-lab-preview {
+  background: radial-gradient(circle at 50% 42%, var(--ui-accent-soft), var(--ui-surface) 68%);
+}
+
+.app-shell .watch-heart,
+.app-shell .watch-face-wave path {
+  color: var(--ui-watch-highlight);
+  stroke: var(--ui-watch-highlight);
+}
+
+.app-shell .watch-face-picker .choice-button.selected {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .health-reading,
+.app-shell .current-reading-note,
+.app-shell .metric-source-badge {
+  color: var(--ui-ink);
+}
+
+.app-shell .health-reading strong,
+.app-shell .control-value,
+.app-shell .current-reading-note strong {
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .scenario-button:disabled:hover {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface);
+}
+
+.app-shell .health-section-heading,
+.app-shell .profile-subsection-heading,
+.app-shell .event-row,
+.app-shell .profile-form-actions,
+.app-shell .measurement-summary,
+.app-shell .health-footer,
+.app-shell .device-manage {
+  border-color: var(--ui-border);
+}
+
+.app-shell .profile-input-grid input::placeholder,
+.app-shell .profile-input-grid textarea::placeholder {
+  color: var(--ui-muted);
+}
+
+.app-shell .simulation-toggle.is-off {
+  color: var(--ui-muted);
+}
+
+.app-shell .simulation-toggle.is-off:hover {
+  border-color: var(--ui-accent-border);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .metric-source-badge,
+.app-shell .health-simulated-label,
+.app-shell .health-record-count,
+.app-shell .section-side-note,
+.app-shell .version-label,
+.app-shell .footer-note {
+  color: var(--ui-muted);
+}
+
+.app-shell .profile-theme-option.selected {
+  box-shadow: 0 0 0 1px var(--ui-accent-border);
+}
+
+.app-shell .chart-legend .legend-source {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ui-source-device);
+}
+
+.app-shell .chart-legend .legend-source.manual {
+  background: var(--ui-source-manual);
+}
+
+.app-shell .chart-legend .legend-source.simulator {
+  background: var(--ui-source-simulator);
+}
+
+.app-shell .heart-chart .chart-gridline {
+  fill: none;
+}

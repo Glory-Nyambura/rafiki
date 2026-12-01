@@ -150,10 +150,10 @@ export function seedDemoRecords(today = new Date()): HealthRecord[] {
   return records;
 }
 
-export function loadHealthRecords(): HealthRecord[] {
+export function loadHealthRecords(seedIfEmpty = true): HealthRecord[] {
   try {
     const stored = localStorage.getItem(healthRecordsKey);
-    if (!stored) return seedDemoRecords();
+    if (!stored) return seedIfEmpty ? seedDemoRecords() : [];
     const parsed: unknown = JSON.parse(stored);
     if (Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && metricIds.includes((item as HealthRecord).metric))) {
       const today = dateKeyFromDate(new Date());
@@ -166,7 +166,7 @@ export function loadHealthRecords(): HealthRecord[] {
       });
     }
   } catch { /* Start with fresh demo records if stored data cannot be read. */ }
-  return seedDemoRecords();
+  return seedIfEmpty ? seedDemoRecords() : [];
 }
 
 export function loadDashboardPreferences(): DashboardPreferences {

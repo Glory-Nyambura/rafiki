@@ -6,18 +6,29 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.*
 import android.bluetooth.le.*
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.EditText
 import java.util.UUID
 import androidx.work.WorkManager
 import okhttp3.MediaType.Companion.toMediaType
@@ -34,24 +45,40 @@ import com.rafiki.android.data.HeartRateSyncScheduler
 class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
+    private lateinit var deviceNameText: TextView
+    private lateinit var bluetoothStatusText: TextView
+    private lateinit var bluetoothStatusDot: View
     private lateinit var localStorageText: TextView
     private lateinit var cloudSyncText: TextView
     private lateinit var pairingCodeInput: EditText
     private lateinit var pairingButton: Button
     private lateinit var pendingText: TextView
     private lateinit var lastSyncText: TextView
+    private lateinit var devicesCard: LinearLayout
     private lateinit var devicesContainer: LinearLayout
+    private lateinit var devicesEmptyText: TextView
+    private val deviceRowStates = mutableMapOf<String, TextView>()
     private lateinit var scanButton: Button
+    private lateinit var scanProgress: ProgressBar
+    private lateinit var scanStatusText: TextView
+    private lateinit var pairingSectionContent: LinearLayout
+    private lateinit var pairingToggleButton: Button
 
     private lateinit var bluetoothAdapter: BluetoothAdapter
+    private var bluetoothAdapterAvailable = false
     private var bluetoothScanner: BluetoothLeScanner? = null
     private var bluetoothGatt: BluetoothGatt? = null
+    private var selectedDeviceAddress: String? = null
+    private var selectedDeviceName: String? = null
+    private var selectedDeviceUiState = "Selected"
+    private var bluetoothReceiverRegistered = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val networkExecutor = Executors.newSingleThreadExecutor()
     private val storageExecutor = Executors.newSingleThreadExecutor()
     private val statusRefresh = object : Runnable {
         override fun run() {
+            if (isFinishing || isDestroyed) return
             updateCloudStatus()
             handler.postDelayed(this, 15_000)
         }
@@ -61,10 +88,30 @@ class MainActivity : Activity() {
 
     private val discoveredDevices =
         linkedMapOf<String, BluetoothDevice>()
+    private val discoveredDeviceNames = mutableMapOf<String, String>()
+
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                runOnUiThreadIfActive { updateBluetoothReadiness() }
+            }
+        }
+    }
 
     companion object {
         private const val PERMISSION_REQUEST_CODE = 100
         private const val SCAN_DURATION_MS = 15000L
+        private const val COLOR_BACKGROUND = 0xFFF4F6F8.toInt()
+        private const val COLOR_SURFACE = 0xFFFFFFFF.toInt()
+        private const val COLOR_BORDER = 0xFFE8EDF0.toInt()
+        private const val COLOR_TEXT = 0xFF202B36.toInt()
+        private const val COLOR_MUTED = 0xFF7B8792.toInt()
+        private const val COLOR_TEAL = 0xFF167C68.toInt()
+        private const val COLOR_TEAL_DARK = 0xFF0D5F50.toInt()
+        private const val COLOR_TEAL_LIGHT = 0xFFE9F5F1.toInt()
+        private const val COLOR_GREEN = 0xFF167C68.toInt()
+        private const val COLOR_AMBER = 0xFF946514.toInt()
+        private const val COLOR_RED = 0xFFB54747.toInt()
 
         private val HEART_RATE_SERVICE_UUID =
             UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
@@ -82,7 +129,10 @@ class MainActivity : Activity() {
         val bluetoothManager =
             getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
 
-        bluetoothAdapter = bluetoothManager.adapter
+        bluetoothManager.adapter?.let { adapter ->
+            bluetoothAdapter = adapter
+            bluetoothAdapterAvailable = true
+        }
 
         createInterface()
     }
@@ -91,120 +141,418 @@ class MainActivity : Activity() {
         super.onResume()
         handler.removeCallbacks(statusRefresh)
         handler.post(statusRefresh)
+        updateBluetoothReadiness()
+        registerBluetoothStateReceiver()
     }
 
     override fun onPause() {
         handler.removeCallbacks(statusRefresh)
+        unregisterBluetoothStateReceiver()
         super.onPause()
     }
 
     private fun createInterface() {
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            setBackgroundColor(COLOR_BACKGROUND)
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(28, 32, 28, 32)
+            setPadding(dp(20), dp(18), dp(20), dp(28))
         }
 
-        val title = TextView(this).apply {
-            text = "RAfiki"
-            textSize = 30f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-
-        val subtitle = TextView(this).apply {
-            text = "Personal Health & Safety Companion"
-            textSize = 15f
-            gravity = Gravity.CENTER
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
         }
-
-        statusText = TextView(this).apply {
-            text = "\nWatch Status: Not connected\n\nBluetooth: Ready"
-            textSize = 17f
-            gravity = Gravity.CENTER
+        brand.addView(makeText("rafiki", 27f, COLOR_TEXT, bold = true))
+        brand.addView(makeText("PERSONAL HEALTH COMPANION", 10f, COLOR_MUTED, bold = true))
+        val bluetoothPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBackground(COLOR_SURFACE, COLOR_BORDER, 22)
+            setPadding(dp(10), dp(8), dp(11), dp(8))
         }
-
-        localStorageText = TextView(this).apply {
-            text = "Local storage: Ready"
-            textSize = 14f
-            gravity = Gravity.CENTER
+        bluetoothStatusDot = View(this).apply {
+            background = roundedBackground(COLOR_AMBER, COLOR_AMBER, 8)
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                marginEnd = dp(7)
+            }
         }
+        bluetoothStatusText = makeText("Checking Bluetooth", 12f, COLOR_MUTED, bold = true)
+        bluetoothPill.addView(bluetoothStatusDot)
+        bluetoothPill.addView(bluetoothStatusText)
+        header.addView(brand)
+        header.addView(bluetoothPill)
+        layout.addView(header)
+        addSpace(layout, 14)
 
-        cloudSyncText = TextView(this).apply {
-            text = "Cloud sync: Not paired"
-            textSize = 14f
-            gravity = Gravity.CENTER
+        val dashboardButton = makeButton("Open Health Dashboard", primary = false).apply {
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DashboardActivity::class.java))
+            }
         }
+        layout.addView(dashboardButton, matchWidth())
+        addSpace(layout, 18)
 
+        val watchCard = makeCard()
+        watchCard.addView(makeText("SMARTWATCH", 10f, COLOR_TEAL, bold = true))
+        addSpace(watchCard, 6)
+        deviceNameText = makeText("No device connected", 22f, COLOR_TEXT, bold = true)
+        watchCard.addView(deviceNameText)
+        statusText = makeText("Scan to discover nearby Bluetooth devices.", 14f, COLOR_MUTED)
+        watchCard.addView(statusText)
+        layout.addView(watchCard, matchWidth())
+        addSpace(layout, 14)
+
+        val scanCard = makeCard()
+        scanCard.addView(makeText("FIND A DEVICE", 10f, COLOR_TEAL, bold = true))
+        addSpace(scanCard, 5)
+        scanStatusText = makeText("Scan for nearby Bluetooth devices.", 14f, COLOR_MUTED)
+        scanCard.addView(scanStatusText)
+        addSpace(scanCard, 12)
+        scanButton = makeButton("Scan for Smartwatch", primary = true).apply {
+            setOnClickListener { checkBluetoothPermissions() }
+        }
+        scanCard.addView(scanButton, matchWidth())
+        scanProgress = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(COLOR_TEAL)
+            visibility = View.GONE
+        }
+        scanCard.addView(
+            scanProgress,
+            LinearLayout.LayoutParams(matchWidth().width, dp(4)).apply {
+                topMargin = dp(10)
+            }
+        )
+        layout.addView(scanCard, matchWidth())
+        addSpace(layout, 14)
+
+        devicesCard = makeCard()
+        devicesCard.addView(makeText("NEARBY DEVICES", 10f, COLOR_TEAL, bold = true))
+        addSpace(devicesCard, 10)
+        devicesEmptyText = makeText("No devices discovered yet.", 14f, COLOR_MUTED)
+        devicesCard.addView(devicesEmptyText)
+        layout.addView(devicesCard, matchWidth())
+        addSpace(layout, 14)
+
+        val accountCard = makeCard()
+        pairingToggleButton = makeButton("Account pairing  ·  Show", primary = false).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                val expand = pairingSectionContent.visibility != View.VISIBLE
+                pairingSectionContent.visibility = if (expand) View.VISIBLE else View.GONE
+                text = if (expand) "Account pairing  ·  Hide" else "Account pairing  ·  Show"
+            }
+        }
+        accountCard.addView(pairingToggleButton, matchWidth())
+        pairingSectionContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        pairingSectionContent.addView(makeText(
+            "Temporary account pairing is unavailable until the independent Rafiki backend is deployed.",
+            13f,
+            COLOR_MUTED
+        ))
+        addSpace(pairingSectionContent, 8)
         pairingCodeInput = EditText(this).apply {
             hint = "20-character pairing code"
             isAllCaps = true
-            minEms = 10
+            minLines = 1
+            textSize = 15f
+            setSingleLine(true)
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            background = roundedBackground(COLOR_SURFACE, COLOR_BORDER, 12)
+            setPadding(dp(13), dp(10), dp(13), dp(10))
         }
-
-        pairingButton = Button(this).apply {
-            text = "Pair with Rafiki account"
+        addSpace(pairingSectionContent, 10)
+        pairingSectionContent.addView(makeText("Pair this phone with your Rafiki account using a one-time code.", 13f, COLOR_MUTED))
+        addSpace(pairingSectionContent, 8)
+        pairingSectionContent.addView(pairingCodeInput, matchWidth())
+        addSpace(pairingSectionContent, 8)
+        pairingButton = makeButton("Pair with Rafiki account", primary = true).apply {
+            isEnabled = false
             setOnClickListener { redeemPairingCode() }
         }
-
-        pendingText = TextView(this).apply {
-            text = "Pending uploads: 0"
-            textSize = 14f
-            gravity = Gravity.CENTER
-        }
-
-        lastSyncText = TextView(this).apply {
-            text = "Last sync: Never"
-            textSize = 14f
-            gravity = Gravity.CENTER
-        }
-
+        pairingSectionContent.addView(pairingButton, matchWidth())
         val unpairButton = Button(this).apply {
             text = "Unpair locally"
+            isAllCaps = false
+            setTextColor(COLOR_RED)
+            background = rippleBackground(COLOR_SURFACE, COLOR_BORDER, 12)
+            minHeight = dp(48)
+            setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener {
                 DeviceCredentialStore(this@MainActivity).clearCredential()
                 WorkManager.getInstance(this@MainActivity).cancelAllWorkByTag("heart-rate-sync")
                 updateCloudStatus()
             }
         }
+        addSpace(pairingSectionContent, 4)
+        pairingSectionContent.addView(unpairButton, matchWidth())
+        accountCard.addView(pairingSectionContent, matchWidth())
+        layout.addView(accountCard, matchWidth())
+        addSpace(layout, 14)
 
-        scanButton = Button(this).apply {
-            text = "Scan for Smartwatch"
-            setOnClickListener {
-                checkBluetoothPermissions()
-            }
-        }
-
-        val devicesTitle = TextView(this).apply {
-            text = "\nNearby Bluetooth Devices"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-        }
+        val syncCard = makeCard()
+        syncCard.addView(makeText("CLOUD SYNC", 10f, COLOR_TEAL, bold = true))
+        addSpace(syncCard, 9)
+        cloudSyncText = makeText("Cloud sync: Not paired", 14f, COLOR_TEXT, bold = true)
+        pendingText = makeText("Pending uploads: 0", 13f, COLOR_MUTED)
+        lastSyncText = makeText("Last sync: Never", 13f, COLOR_MUTED)
+        localStorageText = makeText("Local storage: Ready", 12f, COLOR_MUTED)
+        syncCard.addView(cloudSyncText)
+        addSpace(syncCard, 5)
+        syncCard.addView(pendingText)
+        addSpace(syncCard, 3)
+        syncCard.addView(lastSyncText)
+        addSpace(syncCard, 8)
+        syncCard.addView(makeDivider())
+        addSpace(syncCard, 7)
+        syncCard.addView(localStorageText)
+        layout.addView(syncCard, matchWidth())
 
         devicesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
+        devicesCard.addView(devicesContainer, matchWidth())
 
-        val scrollView = ScrollView(this).apply {
-            addView(devicesContainer)
+        scrollView.addView(
+            layout,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        setContentView(scrollView)
+        updateCloudStatus()
+        updateBluetoothReadiness()
+    }
+
+    private fun makeCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBackground(COLOR_SURFACE, COLOR_BORDER, 18)
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+    }
+
+    private fun makeText(
+        value: String,
+        sizeSp: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = sizeSp
+        setTextColor(color)
+        if (bold) setTypeface(null, Typeface.BOLD)
+    }
+
+    private fun makeButton(value: String, primary: Boolean): Button = Button(this).apply {
+        text = value
+        isAllCaps = false
+        textSize = 15f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(if (primary) Color.WHITE else COLOR_TEAL_DARK)
+        background = rippleBackground(
+            if (primary) COLOR_TEAL else COLOR_TEAL_LIGHT,
+            if (primary) COLOR_TEAL else COLOR_TEAL_LIGHT,
+            13
+        )
+        minHeight = dp(50)
+        setPadding(dp(14), dp(4), dp(14), dp(4))
+    }
+
+    private fun roundedBackground(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
         }
 
-        layout.addView(title)
-        layout.addView(subtitle)
-        layout.addView(statusText)
-        layout.addView(localStorageText)
-        layout.addView(cloudSyncText)
-        layout.addView(pairingCodeInput)
-        layout.addView(pairingButton)
-        layout.addView(pendingText)
-        layout.addView(lastSyncText)
-        layout.addView(unpairButton)
-        layout.addView(scanButton)
-        layout.addView(devicesTitle)
-        layout.addView(scrollView)
+    private fun rippleBackground(fill: Int, stroke: Int, radiusDp: Int): RippleDrawable =
+        RippleDrawable(
+            ColorStateList.valueOf(0x22087F8C),
+            roundedBackground(fill, stroke, radiusDp),
+            null
+        )
 
-        setContentView(layout)
-        updateCloudStatus()
+    private fun makeDivider(): View = View(this).apply {
+        setBackgroundColor(COLOR_BORDER)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(1)
+        )
+    }
+
+    private fun addSpace(parent: LinearLayout, heightDp: Int) {
+        parent.addView(
+            View(this),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(heightDp)
+            )
+        )
+    }
+
+    private fun matchWidth() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun updateBluetoothReadiness() {
+        if (!bluetoothAdapterAvailable) {
+            setBluetoothStatus("Bluetooth adapter unavailable", COLOR_AMBER)
+            return
+        }
+
+        val scanPermissionGranted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        val connectPermissionGranted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+        if (!connectPermissionGranted) {
+            val missingScan = if (!scanPermissionGranted) " and scan" else ""
+            setBluetoothStatus(
+                "Bluetooth state unavailable · connect$missingScan permission needed",
+                COLOR_AMBER
+            )
+            return
+        }
+
+        val state = try {
+            bluetoothAdapter.state
+        } catch (_: SecurityException) {
+            null
+        }
+        when (state) {
+            BluetoothAdapter.STATE_ON -> {
+                setBluetoothStatus(
+                    if (scanPermissionGranted) "Bluetooth on" else "Bluetooth on · scan permission needed",
+                    if (scanPermissionGranted) COLOR_GREEN else COLOR_AMBER
+                )
+            }
+            BluetoothAdapter.STATE_OFF -> {
+                setBluetoothStatus(
+                    if (scanPermissionGranted) "Bluetooth off" else "Bluetooth off · scan permission needed",
+                    if (scanPermissionGranted) COLOR_MUTED else COLOR_AMBER
+                )
+            }
+            BluetoothAdapter.STATE_TURNING_OFF -> {
+                setBluetoothStatus(
+                    if (scanPermissionGranted) "Bluetooth turning off" else "Bluetooth turning off · scan permission needed",
+                    COLOR_AMBER
+                )
+            }
+            BluetoothAdapter.STATE_TURNING_ON -> {
+                setBluetoothStatus(
+                    if (scanPermissionGranted) "Bluetooth starting" else "Bluetooth starting · scan permission needed",
+                    COLOR_AMBER
+                )
+            }
+            else -> setBluetoothStatus("Bluetooth adapter state unavailable", COLOR_AMBER)
+        }
+    }
+
+    private fun setBluetoothStatus(message: String, color: Int) {
+        bluetoothStatusText.text = message
+        bluetoothStatusText.setTextColor(color)
+        bluetoothStatusDot.background = roundedBackground(color, color, 8)
+    }
+
+    private fun runOnUiThreadIfActive(action: () -> Unit) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) action()
+        }
+    }
+
+    private fun registerBluetoothStateReceiver() {
+        if (bluetoothReceiverRegistered) return
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(bluetoothStateReceiver, filter)
+        }
+        bluetoothReceiverRegistered = true
+    }
+
+    private fun unregisterBluetoothStateReceiver() {
+        if (!bluetoothReceiverRegistered) return
+        unregisterReceiver(bluetoothStateReceiver)
+        bluetoothReceiverRegistered = false
+    }
+
+    private fun createDeviceRow(name: String, device: BluetoothDevice, rssi: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rippleBackground(COLOR_SURFACE, COLOR_BORDER, 14)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setOnClickListener {
+                selectDeviceForConnection(device, name)
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    "Device selected: $name",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                connectToDevice(device)
+            }
+        }
+        val nameAndAddress = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        nameAndAddress.addView(makeText(name, 15f, COLOR_TEXT, bold = true))
+        addSpace(nameAndAddress, 3)
+        nameAndAddress.addView(makeText(device.address, 11f, COLOR_MUTED))
+        val signal = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        signal.addView(makeText("$rssi dBm", 13f, COLOR_TEAL_DARK, bold = true))
+        val initialState = if (device.address == selectedDeviceAddress) selectedDeviceUiState else "Nearby"
+        val stateText = makeText(initialState, 11f, COLOR_MUTED)
+        if (initialState == "Connected") stateText.setTextColor(COLOR_GREEN)
+        deviceRowStates[device.address] = stateText
+        signal.addView(stateText)
+        row.addView(nameAndAddress)
+        row.addView(signal)
+        return row
+    }
+
+    private fun setDeviceRowState(address: String?, state: String) {
+        if (address == null) return
+        if (address == selectedDeviceAddress) selectedDeviceUiState = state
+        deviceRowStates[address]?.apply {
+            text = state
+            setTextColor(if (state == "Connected") COLOR_GREEN else COLOR_MUTED)
+        }
+    }
+
+    private fun selectDeviceForConnection(device: BluetoothDevice, name: String) {
+        if (selectedDeviceAddress != device.address) {
+            setDeviceRowState(selectedDeviceAddress, "Nearby")
+        }
+        selectedDeviceAddress = device.address
+        selectedDeviceName = name
+        deviceNameText.text = name
+        setDeviceRowState(device.address, "Selected")
     }
 
     private fun updateCloudStatus() {
@@ -212,9 +560,9 @@ class MainActivity : Activity() {
         val pending = HeartRateStorage(this).loadPending(500).size
         pendingText.text = "Pending uploads: ${if (pending == 500) "500+" else pending}"
         if (!credentialStore.isPaired()) {
-            cloudSyncText.text = "Cloud sync: Not paired"
-            pairingButton.isEnabled = true
-            pairingCodeInput.isEnabled = true
+            cloudSyncText.text = "Cloud sync: Unavailable · independent backend pending"
+            pairingButton.isEnabled = false
+            pairingCodeInput.isEnabled = false
             lastSyncText.text = "Last sync: Never"
             return
         }
@@ -247,6 +595,7 @@ class MainActivity : Activity() {
         val deviceId = DeviceCredentialStore(this).deviceId()
 
         networkExecutor.execute {
+            var pairingSaved = false
             try {
                 val body = JSONObject()
                     .put("code", code)
@@ -266,29 +615,37 @@ class MainActivity : Activity() {
                         val pairedDeviceId = payload.optString("deviceId")
                         if (credential.length >= 32 && pairedDeviceId.isNotBlank()) {
                             DeviceCredentialStore(this).saveCredential(pairedDeviceId, credential)
-                            runOnUiThread {
-                                pairingCodeInput.setText("")
-                                updateCloudStatus()
-                                HeartRateSyncScheduler.enqueue(this)
-                            }
-                            return@execute
+                            pairingSaved = true
                         }
                     }
-                    runOnUiThread {
-                        pairingButton.isEnabled = true
-                        cloudSyncText.text = "Cloud sync: Pairing failed"
+                    if (!pairingSaved) {
+                        runOnUiThreadIfActive {
+                            pairingButton.isEnabled = true
+                            cloudSyncText.text = "Cloud sync: Pairing failed"
+                        }
                     }
                 }
             } catch (_: Exception) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     pairingButton.isEnabled = true
                     cloudSyncText.text = "Cloud sync: Network error"
+                }
+                return@execute
+            }
+
+            if (pairingSaved) {
+                HeartRateSyncScheduler.enqueue(applicationContext)
+                runOnUiThreadIfActive {
+                    pairingCodeInput.setText("")
+                    updateCloudStatus()
                 }
             }
         }
     }
 
     private fun checkBluetoothPermissions() {
+        devicesCard.visibility = View.VISIBLE
+        updateBluetoothReadiness()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val permissions = arrayOf(
                 Manifest.permission.BLUETOOTH_SCAN,
@@ -330,30 +687,43 @@ class MainActivity : Activity() {
             ) {
                 startBleScan()
             } else {
-                statusText.text = "Bluetooth permissions not granted."
+                updateBluetoothReadiness()
+                scanStatusText.text = "Bluetooth permissions not granted."
             }
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun startBleScan() {
+        devicesCard.visibility = View.VISIBLE
+        updateBluetoothReadiness()
+        if (!bluetoothAdapterAvailable) {
+            scanStatusText.text = "Bluetooth adapter is unavailable."
+            return
+        }
         if (!bluetoothAdapter.isEnabled) {
-            statusText.text = "Please switch on Bluetooth."
+            scanStatusText.text = "Turn on Bluetooth to scan for devices."
             return
         }
 
         bluetoothScanner = bluetoothAdapter.bluetoothLeScanner
 
         if (bluetoothScanner == null) {
-            statusText.text = "Bluetooth scanner unavailable."
+            scanStatusText.text = "Bluetooth scanner is unavailable."
             return
         }
 
         discoveredDevices.clear()
+        discoveredDeviceNames.clear()
+        deviceRowStates.clear()
         devicesContainer.removeAllViews()
+        devicesEmptyText.text = "Scanning for nearby devices..."
+        devicesEmptyText.visibility = View.VISIBLE
 
-        statusText.text = "Searching for nearby devices..."
+        scanStatusText.text = "Scanning for 15 seconds..."
         scanButton.isEnabled = false
+        scanButton.text = "Scanning..."
+        scanProgress.visibility = View.VISIBLE
 
         try {
             val settings = ScanSettings.Builder()
@@ -373,8 +743,10 @@ class MainActivity : Activity() {
             }, SCAN_DURATION_MS)
 
         } catch (exception: SecurityException) {
-            statusText.text = "Scan permission error."
+            scanStatusText.text = "Bluetooth scan permission error."
             scanButton.isEnabled = true
+            scanButton.text = "Scan for Smartwatch"
+            scanProgress.visibility = View.GONE
         }
     }
 
@@ -391,39 +763,32 @@ class MainActivity : Activity() {
             if (!discoveredDevices.containsKey(address)) {
                 discoveredDevices[address] = device
 
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     val name = try {
                         device.name ?: "Unnamed device"
                     } catch (e: SecurityException) {
                         "Unnamed device"
                     }
 
-                    val button = Button(this@MainActivity).apply {
-    text = "$name\n$address\nSignal: ${result.rssi} dBm"
-
-    setOnClickListener {
-        statusText.text = "Selected device: $name"
-
-        android.widget.Toast.makeText(
-            this@MainActivity,
-            "Device selected: $name",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
-
-        connectToDevice(device)
-    }
-}
-
-                    devicesContainer.addView(button)
+                    discoveredDeviceNames[address] = name
+                    devicesEmptyText.visibility = View.GONE
+                    val row = createDeviceRow(name, device, result.rssi)
+                    devicesContainer.addView(row)
                 }
             }
         }
 
         override fun onScanFailed(errorCode: Int) {
-            runOnUiThread {
-                statusText.text = "Scan failed. Error: $errorCode"
+            scanning = false
+            runOnUiThreadIfActive {
+                scanStatusText.text = "Scan failed. Error: $errorCode"
                 scanButton.isEnabled = true
-                scanning = false
+                scanButton.text = "Scan again"
+                scanProgress.visibility = View.GONE
+                if (discoveredDevices.isEmpty()) {
+                    devicesEmptyText.text = "No devices discovered. Try scanning again."
+                    devicesEmptyText.visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -435,17 +800,23 @@ class MainActivity : Activity() {
         try {
             bluetoothScanner?.stopScan(scanCallback)
         } catch (e: SecurityException) {
-            statusText.text = "Unable to stop scanning."
+            runOnUiThreadIfActive {
+                scanStatusText.text = "Unable to stop Bluetooth scan."
+            }
         }
 
         scanning = false
+        if (isFinishing || isDestroyed) return
         scanButton.isEnabled = true
+        scanButton.text = "Scan again"
+        scanProgress.visibility = View.GONE
 
         if (discoveredDevices.isEmpty()) {
-            statusText.text = "No devices found."
+            scanStatusText.text = "No devices found. Try scanning again."
+            devicesEmptyText.text = "No devices discovered. Try scanning again."
+            devicesEmptyText.visibility = View.VISIBLE
         } else {
-            statusText.text =
-                "Scan complete. Found ${discoveredDevices.size} device(s)."
+            scanStatusText.text = "Scan complete. Found ${discoveredDevices.size} device(s)."
         }
     }
 
@@ -455,6 +826,11 @@ class MainActivity : Activity() {
             stopBleScan()
         }
 
+        selectedDeviceAddress = device.address
+        selectedDeviceName = discoveredDeviceNames[device.address]
+        selectedDeviceUiState = "Connecting"
+        deviceNameText.text = selectedDeviceName ?: "Selected device"
+        setDeviceRowState(device.address, "Connecting")
         bluetoothGatt?.close()
         bluetoothGatt = null
 
@@ -469,7 +845,26 @@ class MainActivity : Activity() {
             )
         } catch (exception: SecurityException) {
             statusText.text = "Bluetooth connection permission error."
+            setDeviceRowState(selectedDeviceAddress, "Connection failed")
+            showScanAgainState("Connection failed. Scan again to reconnect.")
         }
+    }
+
+    private fun hideNearbyDevicesAfterConnection() {
+        devicesCard.visibility = View.GONE
+        devicesContainer.removeAllViews()
+        deviceRowStates.clear()
+        scanButton.isEnabled = true
+        scanButton.text = "Scan again or change device"
+        scanProgress.visibility = View.GONE
+        scanStatusText.text = "Connected. Scan again to change devices."
+    }
+
+    private fun showScanAgainState(message: String) {
+        scanButton.isEnabled = true
+        scanButton.text = "Scan again or change device"
+        scanProgress.visibility = View.GONE
+        scanStatusText.text = message
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -482,8 +877,14 @@ class MainActivity : Activity() {
         ) {
             runOnUiThread {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    statusText.text =
-                        "Connection failed. GATT status: $status"
+                    if (!isFinishing && !isDestroyed) {
+                        statusText.text =
+                            "Connection failed. GATT status: $status"
+                        if (bluetoothGatt === gatt) {
+                            setDeviceRowState(selectedDeviceAddress, "Connection failed")
+                            showScanAgainState("Connection failed. Scan again to reconnect.")
+                        }
+                    }
                     try { gatt.close() } catch (_: SecurityException) { }
                     if (bluetoothGatt === gatt) bluetoothGatt = null
                     return@runOnUiThread
@@ -491,13 +892,27 @@ class MainActivity : Activity() {
 
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
-                        statusText.text =
-                            "Connected. Discovering watch services..."
+                        if (!isFinishing && !isDestroyed) {
+                            if (bluetoothGatt === gatt) {
+                                setDeviceRowState(selectedDeviceAddress, "Connected")
+                                deviceNameText.text =
+                                    selectedDeviceName ?: "Connected smartwatch"
+                                hideNearbyDevicesAfterConnection()
+                            }
+                            statusText.text =
+                                "Connected. Discovering watch services..."
+                        }
                         gatt.discoverServices()
                     }
 
                     BluetoothProfile.STATE_DISCONNECTED -> {
-                        statusText.text = "Watch disconnected."
+                        if (!isFinishing && !isDestroyed) {
+                            if (bluetoothGatt === gatt) {
+                                setDeviceRowState(selectedDeviceAddress, "Disconnected")
+                                showScanAgainState("Watch disconnected. Scan again to reconnect.")
+                            }
+                            statusText.text = "Watch disconnected."
+                        }
                         gatt.close()
                         if (bluetoothGatt === gatt) bluetoothGatt = null
                     }
@@ -511,7 +926,7 @@ class MainActivity : Activity() {
             status: Int
         ) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text = "Could not discover watch services."
                 }
                 return
@@ -521,7 +936,7 @@ class MainActivity : Activity() {
                 gatt.getService(HEART_RATE_SERVICE_UUID)
 
             if (heartRateService == null) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text =
                         "Connected, but standard Heart Rate service not found."
                 }
@@ -534,7 +949,7 @@ class MainActivity : Activity() {
                 )
 
             if (measurement == null) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text =
                         "Heart Rate Measurement characteristic not found."
                 }
@@ -544,7 +959,7 @@ class MainActivity : Activity() {
             val descriptor = measurement.getDescriptor(CCCD_UUID)
 
             if (descriptor == null) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text =
                         "Heart Rate notification descriptor not found."
                 }
@@ -558,7 +973,7 @@ class MainActivity : Activity() {
                 )
 
             if (!notificationEnabled) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text =
                         "Could not enable heart-rate notifications."
                 }
@@ -573,7 +988,7 @@ class MainActivity : Activity() {
                     )
 
                     if (result != BluetoothStatusCodes.SUCCESS) {
-                        runOnUiThread {
+                        runOnUiThreadIfActive {
                             statusText.text =
                                 "Could not request heart-rate notifications. Code: $result"
                         }
@@ -587,14 +1002,14 @@ class MainActivity : Activity() {
                     val started = gatt.writeDescriptor(descriptor)
 
                     if (!started) {
-                        runOnUiThread {
+                        runOnUiThreadIfActive {
                             statusText.text =
                                 "Could not start notification setup."
                         }
                     }
                 }
             } catch (exception: SecurityException) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     statusText.text = "Notification permission error."
                 }
             }
@@ -606,10 +1021,10 @@ class MainActivity : Activity() {
             status: Int
         ) {
             if (descriptor.uuid == CCCD_UUID) {
-                runOnUiThread {
+                runOnUiThreadIfActive {
                     if (status == BluetoothGatt.GATT_SUCCESS) {
                         statusText.text =
-                            "Connected to GS77.\nWaiting for heart-rate readings..."
+                            "Connected. Waiting for heart-rate readings..."
                     } else {
                         statusText.text =
                             "Notification setup failed. Status: $status"
@@ -674,7 +1089,7 @@ private fun processHeartRate(value: ByteArray) {
             HeartRateSyncScheduler.enqueue(this)
         }
 
-        runOnUiThread {
+        runOnUiThreadIfActive {
             if (savedSuccessfully) updateCloudStatus()
             localStorageText.text = if (savedSuccessfully) {
                 "Local storage: Reading saved to app-private SQLite"
@@ -682,8 +1097,6 @@ private fun processHeartRate(value: ByteArray) {
                 "Local storage: Could not save reading"
             }
             statusText.text =
-                "Connected to GS77\n\n" +
-                "Heart Rate: $heartRate BPM\n\n" +
                 "Live Bluetooth reading received.\n\n" +
                 if (savedSuccessfully) {
                     "Queued locally for cloud sync."
