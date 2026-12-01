@@ -63,7 +63,7 @@ The AppDeploy backend imports `@appdeploy/sdk`, which is provided by the managed
 
 ## Project structure
 - `src/`: React frontend.
-- `backend/`: AppDeploy backend and realtime helpers.
+- `backend/`: AppDeploy backend and realtime helpers**.
 - `ml/`: Python data science and model development workspace.
 - `mobile/`: future Android companion application planning.
 - `watch/`: future Wear OS application planning.
