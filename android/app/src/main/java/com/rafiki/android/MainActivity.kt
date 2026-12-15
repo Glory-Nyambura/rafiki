@@ -38,6 +38,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import com.rafiki.android.data.HeartRateReading
+import com.rafiki.android.data.HeartRateMeasurementParser
 import com.rafiki.android.data.HeartRateStorage
 import com.rafiki.android.data.DeviceCredentialStore
 import com.rafiki.android.data.HeartRateSyncScheduler
@@ -72,8 +73,12 @@ class MainActivity : Activity() {
     private var selectedDeviceName: String? = null
     private var selectedDeviceUiState = "Selected"
     private var bluetoothReceiverRegistered = false
+    private var reconnectAttempts = 0
+    private var reconnectRunnable: Runnable? = null
+    private var connectionTimeoutRunnable: Runnable? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private val scanStopRunnable = Runnable { stopBleScan() }
     private val networkExecutor = Executors.newSingleThreadExecutor()
     private val storageExecutor = Executors.newSingleThreadExecutor()
     private val statusRefresh = object : Runnable {
@@ -93,7 +98,23 @@ class MainActivity : Activity() {
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
-                runOnUiThreadIfActive { updateBluetoothReadiness() }
+                runOnUiThreadIfActive {
+                    updateBluetoothReadiness()
+                    if (bluetoothIsEnabled()) {
+                        reconnectAttempts = 0
+                        scheduleReconnect(immediate = true)
+                    } else {
+                        cancelReconnect()
+                        if (scanning) stopBleScan()
+                        closeGatt()
+                        if (::statusText.isInitialized &&
+                            intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_OFF
+                        ) {
+                            statusText.text = "Bluetooth off. The saved watch will reconnect when Bluetooth is on."
+                            showScanAgainState("Turn on Bluetooth to reconnect to the saved watch.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -101,6 +122,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PERMISSION_REQUEST_CODE = 100
         private const val SCAN_DURATION_MS = 15000L
+        private const val CONNECTION_TIMEOUT_MS = 15000L
         private const val COLOR_BACKGROUND = 0xFFF4F6F8.toInt()
         private const val COLOR_SURFACE = 0xFFFFFFFF.toInt()
         private const val COLOR_BORDER = 0xFFE8EDF0.toInt()
@@ -112,6 +134,9 @@ class MainActivity : Activity() {
         private const val COLOR_GREEN = 0xFF167C68.toInt()
         private const val COLOR_AMBER = 0xFF946514.toInt()
         private const val COLOR_RED = 0xFFB54747.toInt()
+        private const val KEY_DEVICE_ADDRESS = "selected_ble_device_address"
+        private const val KEY_DEVICE_NAME = "selected_ble_device_name"
+        private val RECONNECT_DELAYS_MS = longArrayOf(2_000, 4_000, 8_000, 16_000, 30_000)
 
         private val HEART_RATE_SERVICE_UUID =
             UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
@@ -133,6 +158,8 @@ class MainActivity : Activity() {
             bluetoothAdapter = adapter
             bluetoothAdapterAvailable = true
         }
+        selectedDeviceAddress = getPreferences(MODE_PRIVATE).getString(KEY_DEVICE_ADDRESS, null)
+        selectedDeviceName = getPreferences(MODE_PRIVATE).getString(KEY_DEVICE_NAME, null)
 
         createInterface()
     }
@@ -143,10 +170,12 @@ class MainActivity : Activity() {
         handler.post(statusRefresh)
         updateBluetoothReadiness()
         registerBluetoothStateReceiver()
+        reconnectSavedDeviceIfNeeded()
     }
 
     override fun onPause() {
         handler.removeCallbacks(statusRefresh)
+        if (scanning) stopBleScan()
         unregisterBluetoothStateReceiver()
         super.onPause()
     }
@@ -466,6 +495,87 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun bluetoothIsEnabled(): Boolean {
+        if (!bluetoothAdapterAvailable) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            bluetoothAdapter.isEnabled
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun reconnectSavedDeviceIfNeeded() {
+        if (bluetoothGatt != null || selectedDeviceAddress.isNullOrBlank()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!bluetoothIsEnabled()) return
+
+        try {
+            val device = bluetoothAdapter.getRemoteDevice(selectedDeviceAddress)
+            selectedDeviceName = getPreferences(MODE_PRIVATE)
+                .getString(KEY_DEVICE_NAME, null)
+                ?: selectedDeviceName
+            deviceNameText.text = selectedDeviceName ?: "Saved smartwatch"
+            selectedDeviceUiState = "Reconnecting"
+            statusText.text = "Reconnecting to ${selectedDeviceName ?: "saved smartwatch"}..."
+            connectToDevice(device, reconnecting = true)
+        } catch (_: IllegalArgumentException) {
+            statusText.text = "Saved smartwatch is unavailable. Scan to select it again."
+        } catch (_: SecurityException) {
+            updateBluetoothReadiness()
+        }
+    }
+
+    private fun scheduleReconnect(immediate: Boolean = false) {
+        if (selectedDeviceAddress.isNullOrBlank() || isFinishing || isDestroyed) return
+        if (!bluetoothIsEnabled()) return
+        cancelReconnect()
+
+        if (!immediate && reconnectAttempts >= RECONNECT_DELAYS_MS.size) {
+            statusText.text = "Automatic reconnect paused. Scan to reconnect to the watch."
+            return
+        }
+
+        val delay = if (immediate) 0L else RECONNECT_DELAYS_MS[reconnectAttempts]
+        if (!immediate) reconnectAttempts++
+        reconnectRunnable = Runnable {
+            reconnectRunnable = null
+            reconnectSavedDeviceIfNeeded()
+        }.also { handler.postDelayed(it, delay) }
+    }
+
+    private fun cancelReconnect() {
+        reconnectRunnable?.let(handler::removeCallbacks)
+        reconnectRunnable = null
+    }
+
+    private fun cancelConnectionTimeout() {
+        connectionTimeoutRunnable?.let(handler::removeCallbacks)
+        connectionTimeoutRunnable = null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun closeGatt() {
+        cancelConnectionTimeout()
+        val current = bluetoothGatt
+        bluetoothGatt = null
+        if (current == null) return
+        try {
+            current.disconnect()
+        } catch (_: SecurityException) {
+        }
+        try {
+            current.close()
+        } catch (_: SecurityException) {
+        }
+    }
+
     private fun setBluetoothStatus(message: String, color: Int) {
         bluetoothStatusText.text = message
         bluetoothStatusText.setTextColor(color)
@@ -551,6 +661,10 @@ class MainActivity : Activity() {
         }
         selectedDeviceAddress = device.address
         selectedDeviceName = name
+        getPreferences(MODE_PRIVATE).edit()
+            .putString(KEY_DEVICE_ADDRESS, device.address)
+            .putString(KEY_DEVICE_NAME, name)
+            .apply()
         deviceNameText.text = name
         setDeviceRowState(device.address, "Selected")
     }
@@ -578,7 +692,9 @@ class MainActivity : Activity() {
             "Last sync: " + java.text.SimpleDateFormat(
                 "yyyy-MM-dd HH:mm:ss",
                 java.util.Locale.getDefault()
-            ).format(java.util.Date(lastSync))
+            ).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Africa/Nairobi")
+            }.format(java.util.Date(lastSync))
         } else {
             "Last sync: Never"
         }
@@ -730,6 +846,7 @@ class MainActivity : Activity() {
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
 
+            handler.removeCallbacks(scanStopRunnable)
             bluetoothScanner?.startScan(
                 null,
                 settings,
@@ -737,10 +854,7 @@ class MainActivity : Activity() {
             )
 
             scanning = true
-
-            handler.postDelayed({
-                stopBleScan()
-            }, SCAN_DURATION_MS)
+            handler.postDelayed(scanStopRunnable, SCAN_DURATION_MS)
 
         } catch (exception: SecurityException) {
             scanStatusText.text = "Bluetooth scan permission error."
@@ -779,6 +893,7 @@ class MainActivity : Activity() {
         }
 
         override fun onScanFailed(errorCode: Int) {
+            handler.removeCallbacks(scanStopRunnable)
             scanning = false
             runOnUiThreadIfActive {
                 scanStatusText.text = "Scan failed. Error: $errorCode"
@@ -795,6 +910,7 @@ class MainActivity : Activity() {
 
     @SuppressLint("MissingPermission")
     private fun stopBleScan() {
+        handler.removeCallbacks(scanStopRunnable)
         if (!scanning) return
 
         try {
@@ -821,18 +937,19 @@ class MainActivity : Activity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectToDevice(device: BluetoothDevice) {
+    private fun connectToDevice(device: BluetoothDevice, reconnecting: Boolean = false) {
         if (scanning) {
             stopBleScan()
         }
+        cancelReconnect()
+        if (!reconnecting) reconnectAttempts = 0
 
         selectedDeviceAddress = device.address
-        selectedDeviceName = discoveredDeviceNames[device.address]
+        selectedDeviceName = discoveredDeviceNames[device.address] ?: selectedDeviceName
         selectedDeviceUiState = "Connecting"
         deviceNameText.text = selectedDeviceName ?: "Selected device"
         setDeviceRowState(device.address, "Connecting")
-        bluetoothGatt?.close()
-        bluetoothGatt = null
+        closeGatt()
 
         statusText.text = "Connecting to ${device.address}..."
 
@@ -843,7 +960,22 @@ class MainActivity : Activity() {
                 gattCallback,
                 BluetoothDevice.TRANSPORT_LE
             )
+            if (bluetoothGatt == null) {
+                statusText.text = "Could not start the Bluetooth connection."
+                scheduleReconnect()
+                return
+            }
+            val connectingGatt = bluetoothGatt
+            connectionTimeoutRunnable = Runnable {
+                connectionTimeoutRunnable = null
+                if (bluetoothGatt === connectingGatt) {
+                    statusText.text = "Connection timed out. Reconnecting to the watch..."
+                    closeGatt()
+                    scheduleReconnect()
+                }
+            }.also { handler.postDelayed(it, CONNECTION_TIMEOUT_MS) }
         } catch (exception: SecurityException) {
+            cancelConnectionTimeout()
             statusText.text = "Bluetooth connection permission error."
             setDeviceRowState(selectedDeviceAddress, "Connection failed")
             showScanAgainState("Connection failed. Scan again to reconnect.")
@@ -877,28 +1009,36 @@ class MainActivity : Activity() {
         ) {
             runOnUiThread {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    if (!isFinishing && !isDestroyed) {
+                    val isCurrentGatt = bluetoothGatt === gatt
+                    if (isCurrentGatt) cancelConnectionTimeout()
+                    if (isCurrentGatt && !isFinishing && !isDestroyed) {
                         statusText.text =
                             "Connection failed. GATT status: $status"
-                        if (bluetoothGatt === gatt) {
-                            setDeviceRowState(selectedDeviceAddress, "Connection failed")
-                            showScanAgainState("Connection failed. Scan again to reconnect.")
-                        }
+                        setDeviceRowState(selectedDeviceAddress, "Connection failed")
+                        showScanAgainState("Connection failed. Reconnecting to the watch...")
                     }
                     try { gatt.close() } catch (_: SecurityException) { }
-                    if (bluetoothGatt === gatt) bluetoothGatt = null
+                    if (isCurrentGatt) {
+                        bluetoothGatt = null
+                        scheduleReconnect()
+                    }
                     return@runOnUiThread
                 }
 
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
+                        if (bluetoothGatt !== gatt) {
+                            gatt.close()
+                            return@runOnUiThread
+                        }
+                        cancelConnectionTimeout()
+                        reconnectAttempts = 0
+                        cancelReconnect()
                         if (!isFinishing && !isDestroyed) {
-                            if (bluetoothGatt === gatt) {
-                                setDeviceRowState(selectedDeviceAddress, "Connected")
-                                deviceNameText.text =
-                                    selectedDeviceName ?: "Connected smartwatch"
-                                hideNearbyDevicesAfterConnection()
-                            }
+                            setDeviceRowState(selectedDeviceAddress, "Connected")
+                            deviceNameText.text =
+                                selectedDeviceName ?: "Connected smartwatch"
+                            hideNearbyDevicesAfterConnection()
                             statusText.text =
                                 "Connected. Discovering watch services..."
                         }
@@ -906,15 +1046,20 @@ class MainActivity : Activity() {
                     }
 
                     BluetoothProfile.STATE_DISCONNECTED -> {
+                        val isCurrentGatt = bluetoothGatt === gatt
+                        if (isCurrentGatt) cancelConnectionTimeout()
                         if (!isFinishing && !isDestroyed) {
-                            if (bluetoothGatt === gatt) {
+                            if (isCurrentGatt) {
                                 setDeviceRowState(selectedDeviceAddress, "Disconnected")
-                                showScanAgainState("Watch disconnected. Scan again to reconnect.")
+                                showScanAgainState("Watch disconnected. Reconnecting...")
+                                statusText.text = "Watch disconnected."
                             }
-                            statusText.text = "Watch disconnected."
                         }
                         gatt.close()
-                        if (bluetoothGatt === gatt) bluetoothGatt = null
+                        if (isCurrentGatt) {
+                            bluetoothGatt = null
+                            scheduleReconnect()
+                        }
                     }
                 }
             }
@@ -925,6 +1070,7 @@ class MainActivity : Activity() {
             gatt: BluetoothGatt,
             status: Int
         ) {
+            if (gatt !== bluetoothGatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 runOnUiThreadIfActive {
                     statusText.text = "Could not discover watch services."
@@ -1020,7 +1166,7 @@ class MainActivity : Activity() {
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
-            if (descriptor.uuid == CCCD_UUID) {
+            if (gatt === bluetoothGatt && descriptor.uuid == CCCD_UUID) {
                 runOnUiThreadIfActive {
                     if (status == BluetoothGatt.GATT_SUCCESS) {
                         statusText.text =
@@ -1038,7 +1184,7 @@ class MainActivity : Activity() {
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray
         ) {
-            if (characteristic.uuid == HEART_RATE_MEASUREMENT_UUID) {
+            if (gatt === bluetoothGatt && characteristic.uuid == HEART_RATE_MEASUREMENT_UUID) {
                 processHeartRate(value)
             }
         }
@@ -1049,7 +1195,7 @@ class MainActivity : Activity() {
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic
         ) {
-            if (characteristic.uuid == HEART_RATE_MEASUREMENT_UUID) {
+            if (gatt === bluetoothGatt && characteristic.uuid == HEART_RATE_MEASUREMENT_UUID) {
                 processHeartRate(characteristic.value ?: return)
             }
         }
@@ -1057,19 +1203,7 @@ class MainActivity : Activity() {
 
     
 private fun processHeartRate(value: ByteArray) {
-    if (value.size < 2) return
-
-    val flags = value[0].toInt() and 0xFF
-
-    val heartRate = if ((flags and 0x01) != 0) {
-        if (value.size < 3) return
-
-        (value[1].toInt() and 0xFF) or
-            ((value[2].toInt() and 0xFF) shl 8)
-    } else {
-        value[1].toInt() and 0xFF
-    }
-    if (heartRate !in 25..240) return
+    val heartRate = HeartRateMeasurementParser.parse(value) ?: return
 
     val reading = HeartRateReading(
         bpm = heartRate,
@@ -1111,17 +1245,17 @@ private fun processHeartRate(value: ByteArray) {
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        reconnectRunnable = null
+        connectionTimeoutRunnable = null
+        if (scanning) {
+            try { bluetoothScanner?.stopScan(scanCallback) } catch (_: SecurityException) { }
+            scanning = false
+        }
+        closeGatt()
         storageExecutor.shutdown()
         networkExecutor.shutdown()
 
-        if (scanning) {
-            bluetoothScanner?.stopScan(scanCallback)
-        }
-
-        bluetoothGatt?.disconnect()
-        bluetoothGatt?.close()
-        bluetoothGatt = null
-
         super.onDestroy()
     }
+
 }

@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './services/api';
 import { getAppDeployClient, type AppDeployUser } from './services/appdeploy';
-import HealthDashboard, { type DashboardTheme } from './components/HealthDashboard';
+import HealthDashboard from './components/HealthDashboard';
 import MyProfile from './components/MyProfile';
 import {
+  appearanceStorageKey, defaultAppearancePreferences, loadAppearancePreferences,
+  resolveEffectiveMode, saveAppearancePreferences, type AppearancePreferences,
+} from './design-system/appearance';
+import {
   createHealthRecord, loadDashboardPreferences,
-  loadHealthRecords, selectedDateKey, dateKeyFromDate, saveDashboardPreferences,
+  loadHealthRecords, selectedDateKey, dateKeyFromDate, formatDateInAppTimeZone, saveDashboardPreferences,
+  recordsForSimulationMode,
   saveHealthRecords, defaultDashboardPreferences, defaultPersonalProfile, personalProfileKey,
   dashboardPrefsKey, healthRecordsKey, type DashboardPreferences, type HealthRecord, type PersonalProfile,
 } from './services/health-data';
@@ -64,10 +69,12 @@ function App() {
   const [cloudStatus, setCloudStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [pairedDevices, setPairedDevices] = useState<Array<{id: string; name: string; lastSyncAt?: number; revokedAt?: number}>>([]);
   const [activeTab, setActiveTab] = useState('health');
-  const [theme, setTheme] = useState<DashboardTheme>(() => {
-    try { const saved = localStorage.getItem('rafiki-dashboard-theme'); return saved === 'ocean' || saved === 'rose' ? saved : 'rafiki'; }
-    catch { return 'rafiki'; }
-  });
+  const [appearance, setAppearance] = useState<AppearancePreferences>(loadAppearancePreferences);
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches === true,
+  );
+  const theme = appearance.paletteId;
+  const effectiveMode = resolveEffectiveMode(appearance.mode, systemPrefersDark);
   const [simulationEnabled, setSimulationEnabled] = useState(() => {
     try { return localStorage.getItem('rafiki-simulation-mode') !== 'false'; }
     catch { return true; }
@@ -109,7 +116,19 @@ function App() {
   });
 
   useEffect(() => { localStorage.setItem(personalProfileKey, JSON.stringify(profile)); }, [profile]);
-  useEffect(() => { localStorage.setItem('rafiki-dashboard-theme', theme); }, [theme]);
+  useEffect(() => { saveAppearancePreferences(localStorage, appearance); }, [appearance]);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemMode = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    setSystemPrefersDark(preference.matches);
+    if (typeof preference.addEventListener === 'function') {
+      preference.addEventListener('change', updateSystemMode);
+      return () => preference.removeEventListener('change', updateSystemMode);
+    }
+    preference.addListener(updateSystemMode);
+    return () => preference.removeListener(updateSystemMode);
+  }, []);
   useEffect(() => { localStorage.setItem('rafiki-simulation-mode', String(simulationEnabled)); }, [simulationEnabled]);
   useEffect(() => { localStorage.setItem('rafiki-watch-face', watchFace); }, [watchFace]);
   useEffect(() => { saveHealthRecords(healthRecords); }, [healthRecords]);
@@ -197,7 +216,7 @@ function App() {
           window.clearInterval(timer);
           setAlertStage('escalated');
           setAssessment('Emergency workflow activated in simulation');
-          setEvents(items => [{ id: Date.now(), time: new Date().toLocaleTimeString(), title: 'Simulated emergency escalated', detail: 'The countdown ended without cancellation. No real calls or messages were sent.', kind: 'danger' }, ...items]);
+          setEvents(items => [{ id: Date.now(), time: formatDateInAppTimeZone(new Date(), { hour: '2-digit', minute: '2-digit' }), title: 'Simulated emergency escalated', detail: 'The countdown ended without cancellation. No real calls or messages were sent.', kind: 'danger' }, ...items]);
           return 0;
         }
         return current - 1;
@@ -207,7 +226,7 @@ function App() {
   }, [alertStage]);
 
   function addEvent(title: string, detail: string, kind: EventKind = 'info') {
-    setEvents(items => [{ id: Date.now(), time: new Date().toLocaleTimeString(), title, detail, kind }, ...items]);
+    setEvents(items => [{ id: Date.now(), time: formatDateInAppTimeZone(new Date(), { hour: '2-digit', minute: '2-digit' }), title, detail, kind }, ...items]);
   }
 
   function recordSimulatedHeartRate(value: number, context: string) {
@@ -287,7 +306,7 @@ function App() {
     setHealthRecords(items => [...items, createHealthRecord(metric, value, unit, new Date(), {}, 'manual')]);
   }
   function exportPersonalData() {
-    const payload = { exportedAt: new Date().toISOString(), profile, healthRecords, dashboardPreferences, theme, simulationEnabled, watchFace };
+    const payload = { exportedAt: new Date().toISOString(), profile, healthRecords, dashboardPreferences, appearancePreferences: appearance, theme, simulationEnabled, watchFace };
     const file = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
@@ -297,12 +316,12 @@ function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function deletePersonalData() {
-    for (const key of [personalProfileKey, healthRecordsKey, dashboardPrefsKey, selectedDateKey, 'rafiki-dashboard-theme', 'rafiki-simulation-mode', 'rafiki-watch-face']) localStorage.removeItem(key);
+    for (const key of [personalProfileKey, healthRecordsKey, dashboardPrefsKey, selectedDateKey, appearanceStorageKey, 'rafiki-dashboard-theme', 'rafiki-simulation-mode', 'rafiki-watch-face']) localStorage.removeItem(key);
     setProfile({ ...defaultPersonalProfile });
     setHealthRecords([]);
     setDashboardPreferences({ ...defaultDashboardPreferences, visible: [...defaultDashboardPreferences.visible], order: [...defaultDashboardPreferences.order], reminders: { ...defaultDashboardPreferences.reminders } });
     setSelectedHealthDate(dateKeyFromDate(new Date()));
-    setTheme('rafiki');
+    setAppearance({ ...defaultAppearancePreferences });
     setSimulationEnabled(true);
     setWatchFace('classic');
     setHeartRate(78);
@@ -330,7 +349,7 @@ function App() {
   ];
 
   return (
-    <div className={`app-shell theme-${theme}`}>
+    <div className={`app-shell theme-${theme}`} data-appearance-mode={appearance.mode} data-effective-mode={effectiveMode} data-font={appearance.fontId}>
       <header className="topbar">
         <div className="brand"><div className="brand-mark"><Shield size={21} /></div><div><div className="brand-name">rafiki<span>.</span></div><div className="brand-subtitle">PERSONAL HEALTH & SAFETY</div></div></div>
         <div className="topbar-right"><span className="prototype-pill" title="This prototype is for controlled demonstration only"><span className="pulse-dot" /> DEMONSTRATION</span><button type="button" className={`button button-outline simulation-toggle ${simulationEnabled ? 'is-on' : 'is-off'}`} aria-pressed={simulationEnabled} onClick={toggleSimulationMode}>Simulation {simulationEnabled ? 'On' : 'Off'}</button><span className="backend-status"><span className="status-dot" /> {apiStatus}</span><span className="backend-status">Sync unavailable · backend pending</span><div className="avatar">{profile.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'U'}</div></div>
@@ -343,19 +362,19 @@ function App() {
         </nav>
         <div className="sidebar-bottom"><div className="sidebar-note-icon"><ShieldCheck size={17} /></div><strong>Built around your safety</strong><p>Your information stays under your control. This prototype uses simulated data only.</p><span className="version-label">PROTOTYPE V1.0</span></div></aside>
         <main className="main-content">
-          {activeTab === 'health' && <HealthDashboard records={healthRecords} deviceRecords={cloudRecords} pairedDevices={pairedDevices} onRevokeDevice={revokePairedDevice} setRecords={setHealthRecords} selectedDate={selectedHealthDate} setSelectedDate={setSelectedHealthDate} preferences={dashboardPreferences} setPreferences={setDashboardPreferences} simulationEnabled={simulationEnabled} cloudStatus={cloudStatus} signedIn={authState === 'signedIn'} />}
-          {activeTab === 'profile' && <MyProfile profile={profile} onChange={updateProfile} onSave={saveProfile} savedNotice={savedNotice} preferences={dashboardPreferences} onPreferencesChange={setDashboardPreferences} records={healthRecords} onRecordMetric={recordProfileMetric} theme={theme} onThemeChange={setTheme} onExport={exportPersonalData} onDelete={deletePersonalData} />}
+          {activeTab === 'health' && <HealthDashboard records={healthRecords} deviceRecords={cloudRecords} pairedDevices={pairedDevices} onRevokeDevice={revokePairedDevice} setRecords={setHealthRecords} selectedDate={selectedHealthDate} setSelectedDate={setSelectedHealthDate} preferences={dashboardPreferences} setPreferences={setDashboardPreferences} simulationEnabled={simulationEnabled} cloudStatus={cloudStatus} />}
+          {activeTab === 'profile' && <MyProfile profile={profile} onChange={updateProfile} onSave={saveProfile} savedNotice={savedNotice} preferences={dashboardPreferences} onPreferencesChange={setDashboardPreferences} records={recordsForSimulationMode(healthRecords, simulationEnabled)} onRecordMetric={recordProfileMetric} appearance={appearance} onAppearanceChange={setAppearance} onExport={exportPersonalData} onDelete={deletePersonalData} />}
           {activeTab === 'overview' && <>
-            <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL COMPANION</div><h1>Good morning, {profile.name.split(' ')[0] || 'Alex'}.</h1><p>Here is your Rafiki system at a glance.</p></div><div className="date-chip"><Clock3 size={15} /> Friday, 20 November 2026</div></div>
+            <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL COMPANION</div><h1>Good morning, {profile.name.split(' ')[0] || 'Alex'}.</h1><p>Here is your Rafiki system at a glance.</p></div><div className="date-chip"><Clock3 size={15} /> {formatDateInAppTimeZone(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
             {isAlert && <div className={'alert-banner ' + (alertStage === 'escalated' ? 'alert-critical' : '')}><div className="alert-banner-icon"><AlertTriangle size={20} /></div><div className="alert-banner-copy"><strong>{alertStage === 'escalated' ? 'Simulated emergency workflow active' : 'Simulated check-in is running'}</strong><span>{alertStage === 'escalated' ? 'This is a simulation. No emergency services or contacts have been called.' : 'A simulated assessment requested a check-in. This is not a real emergency detection.'}</span></div>{alertStage === 'countdown' && <div className="countdown-chip">{String(remaining).padStart(2, '0')}s</div>}{alertStage === 'countdown' && <button className="button button-light" onClick={cancelAlert}>I'm okay</button>}{alertStage === 'countdown' && <button className="button button-danger" onClick={confirmEmergency}>Need help</button>}</div>}
             <div className="stats-grid">
               <StatCard icon={HeartPulse} label="HEART RATE" value={simulationEnabled ? `${heartRate} bpm` : 'Paused'} note={simulationEnabled ? `Simulated · ${activity}` : 'Simulation mode off'} tone="rose" />
               <StatCard icon={Activity} label="ACTIVITY" value={simulationEnabled ? activity : 'Paused'} note="Simulated movement" tone="blue" />
               <StatCard icon={ShieldCheck} label="SAFETY STATUS" value={isAlert ? 'Attention' : 'All clear'} note={assessment} tone={isAlert ? 'amber' : 'green'} />
-              <StatCard icon={BatteryFull} label="WATCH BATTERY" value="86%" note="Simulated battery" tone="violet" />
+              <StatCard icon={BatteryFull} label="WATCH BATTERY" value={simulationEnabled ? '86%' : '—'} note={simulationEnabled ? 'Simulated battery' : 'No battery data available'} tone="violet" />
             </div>
             <div className="overview-grid">
-              <section className="panel watch-panel"><div className="panel-heading"><div><span className="eyebrow">DEVICE PREVIEW</span><h2>Your Rafiki watch</h2></div><span className="connected-label"><span className="status-dot" /> Simulation</span></div><WatchFace heartRate={simulationEnabled ? heartRate : null} activity={activity} alertStage={alertStage} remaining={remaining} face={watchFace} /><div className="watch-caption">Round smartwatch · Interactive simulation</div><button className="text-button" onClick={() => setActiveTab('watch')}>Open watch controls <ArrowUpRight size={15} /></button></section>
+              <section className="panel watch-panel"><div className="panel-heading"><div><span className="eyebrow">DEVICE PREVIEW</span><h2>Your Rafiki watch</h2></div><span className="connected-label"><span className="status-dot" /> {simulationEnabled ? 'Simulation' : 'Preview paused'}</span></div><WatchFace heartRate={simulationEnabled ? heartRate : null} activity={simulationEnabled ? activity : 'Paused'} alertStage={simulationEnabled ? alertStage : 'safe'} remaining={remaining} face={watchFace} /><div className="watch-caption">Round smartwatch · Interactive simulation</div><button className="text-button" onClick={() => setActiveTab('watch')}>Open watch controls <ArrowUpRight size={15} /></button></section>
               <section className="panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TEST ENVIRONMENT</span><h2>Try a scenario</h2></div><span className="simulation-tag">SIMULATED</span></div><p className="panel-intro">Change the watch readings to see how Rafiki responds to different situations.</p>
                 <button className="scenario-button" disabled={!simulationEnabled} onClick={() => runScenario('normal')}><span className="scenario-icon calm"><CheckCircle2 size={18} /></span><span><strong>Normal activity</strong><small>Resting · 78 bpm · Responsive</small></span><ChevronRight size={17} /></button>
                 <button className="scenario-button" disabled={!simulationEnabled} onClick={() => runScenario('exercise')}><span className="scenario-icon exercise"><Activity size={18} /></span><span><strong>During exercise</strong><small>Active · 146 bpm · Responsive</small></span><ChevronRight size={17} /></button>
@@ -383,16 +402,16 @@ function App() {
           </>}
 
           {activeTab === 'companion' && <>
-            <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL COMPANION</div><h1>Phone companion</h1><p>Your health, movement and connected devices in one place.</p></div><span className="simulation-tag">SIMULATED DATA</span></div>
+            <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL COMPANION</div><h1>Phone companion</h1><p>Your health, movement and connected devices in one place.</p></div><span className="simulation-tag">{simulationEnabled ? 'SIMULATED DATA' : 'SIMULATION OFF'}</span></div>
             <section className="companion-dashboard">
-              <div className="companion-dashboard-header"><div className="companion-brand"><span className="companion-brand-mark"><Shield size={16} /></span><span>rafiki<span>.</span></span></div><span className="companion-sync"><i /> WATCH CONNECTED</span></div>
-              <div className="companion-greeting"><div><span>FRIDAY, 20 NOVEMBER</span><h2>Hi, {profile.name.split(' ')[0] || 'Alex'} <span>✦</span></h2><p>Here’s how your day is looking.</p></div><div className="companion-greeting-avatar">{(profile.name || 'A').slice(0, 1).toUpperCase()}</div></div>
+              <div className="companion-dashboard-header"><div className="companion-brand"><span className="companion-brand-mark"><Shield size={16} /></span><span>rafiki<span>.</span></span></div><span className="companion-sync"><i /> {simulationEnabled ? 'DEMO WATCH PREVIEW' : 'NO LIVE DEVICE SYNC'}</span></div>
+              <div className="companion-greeting"><div><span>{formatDateInAppTimeZone(new Date(), { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase()}</span><h2>Hi, {profile.name.split(' ')[0] || 'Alex'} <span>✦</span></h2><p>Here’s how your day is looking.</p></div><div className="companion-greeting-avatar">{(profile.name || 'A').slice(0, 1).toUpperCase()}</div></div>
               <div className="companion-cards">
                 <article className="companion-card health-card"><div className="companion-card-top"><span className="companion-card-label"><HeartPulse size={14} /> HEALTH DATA</span><span className="companion-live-tag"><i /> {simulationEnabled ? 'SIMULATION ON' : 'SIMULATION OFF'}</span></div><div className="health-reading"><strong>{simulationEnabled ? heartRate : '—'}</strong><span>bpm</span></div><div className="health-context"><span className="health-pulse-line"><svg viewBox="0 0 220 54" role="img" aria-label="Illustrative heart rate waveform"><path d="M0 31h37l9-2 7 3 8-1 8-21 8 37 8-19h16l8 3 7-1 8-2 8-2 9 2 7-1 9-2 6 2 7-1 5 2h30" /></svg></span><span>{simulationEnabled ? activity : 'Simulation paused'} <small>· simulated</small></span></div><div className="health-footer"><span><span className="health-dot" /> Heart rate</span><strong>{isAlert ? 'Simulated check-in' : simulationEnabled ? 'Simulated reading' : 'Simulation paused'}</strong></div></article>
-                <article className="companion-card exercise-card"><div className="companion-card-top"><span className="companion-card-label"><Activity size={14} /> EXERCISE RECORD</span><span className="exercise-date">TODAY</span></div><div className="exercise-summary"><div><strong>32<span> min</span></strong><small>Active time</small></div><div className="exercise-divider" /><div><strong>4.8<span> km</span></strong><small>Distance</small></div></div><div className="exercise-progress"><span /></div><div className="exercise-footer"><span><Activity size={13} /> {activity === 'Resting' ? 'Ready when you are' : activity}</span><button onClick={() => setActiveTab('watch')} aria-label="Open activity controls"><ArrowUpRight size={15} /></button></div><small className="companion-disclaimer">Illustrative demo workout</small></article>
-                <article className="companion-card device-card"><div className="companion-card-top"><span className="companion-card-label"><Watch size={14} /> DEVICE MANAGEMENT</span><button className="device-more" onClick={() => setActiveTab('watch')} aria-label="Manage connected watch"><ArrowUpRight size={14} /></button></div><div className="device-visual"><div className="device-watch"><Watch size={40} strokeWidth={1.4} /></div><div><strong>Rafiki Watch</strong><span><i /> Connected</span></div></div><div className="device-battery"><span><BatteryFull size={14} /> Battery</span><strong>86%</strong></div><div className="device-battery-track"><span /></div><button className="device-manage" onClick={() => setActiveTab('watch')}>Manage device <ChevronRight size={14} /></button></article>
+                <article className="companion-card exercise-card"><div className="companion-card-top"><span className="companion-card-label"><Activity size={14} /> EXERCISE RECORD</span><span className="exercise-date">TODAY</span></div><div className="exercise-summary"><div><strong>{simulationEnabled ? <>32<span> min</span></> : '—'}</strong><small>Active time</small></div><div className="exercise-divider" /><div><strong>{simulationEnabled ? <>4.8<span> km</span></> : '—'}</strong><small>Distance</small></div></div><div className="exercise-progress"><span style={{ width: simulationEnabled ? undefined : '0%' }} /></div><div className="exercise-footer"><span><Activity size={13} /> {simulationEnabled ? (activity === 'Resting' ? 'Ready when you are' : activity) : 'Simulation paused'}</span><button onClick={() => setActiveTab('watch')} aria-label="Open activity controls"><ArrowUpRight size={15} /></button></div><small className="companion-disclaimer">{simulationEnabled ? 'Illustrative demo workout' : 'No real exercise data available'}</small></article>
+                <article className="companion-card device-card"><div className="companion-card-top"><span className="companion-card-label"><Watch size={14} /> DEVICE MANAGEMENT</span><button className="device-more" onClick={() => setActiveTab('watch')} aria-label="Manage connected watch"><ArrowUpRight size={14} /></button></div><div className="device-visual"><div className="device-watch"><Watch size={40} strokeWidth={1.4} /></div><div><strong>{simulationEnabled ? 'Rafiki Watch' : 'No device data'}</strong><span><i /> {simulationEnabled ? 'Demo preview' : 'Cloud sync unavailable'}</span></div></div><div className="device-battery"><span><BatteryFull size={14} /> Battery</span><strong>{simulationEnabled ? '86%' : '—'}</strong></div><div className="device-battery-track"><span style={{ width: simulationEnabled ? undefined : '0%' }} /></div><button className="device-manage" onClick={() => setActiveTab('watch')}>Manage device <ChevronRight size={14} /></button></article>
               </div>
-              <div className="companion-safety-note"><ShieldCheck size={15} /><span>Private by design</span><small>Your profile stays in this browser demo. No real device is connected.</small><ArrowUpRight size={14} /></div>
+              <div className="companion-safety-note"><ShieldCheck size={15} /><span>Private by design</span><small>GS77 currently provides heart-rate readings only. Account sync is unavailable until the Rafiki backend is deployed.</small><ArrowUpRight size={14} /></div>
             </section>
             <div className="companion-settings-grid"><section className="panel profile-form"><div className="panel-heading"><div><span className="eyebrow">PERSONAL INFORMATION</span><h2>My profile</h2></div><div className="form-icon"><ShieldCheck size={20} /></div></div>
               <p className="panel-intro">Your personal and emergency information is managed from one place.</p>

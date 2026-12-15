@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Activity, Check, Download, HeartPulse, Palette, ShieldCheck, Trash2, UserRound, Weight, X } from 'lucide-react';
-import type { DashboardTheme } from './HealthDashboard';
+import {
+  appearancePalettes, fontOptions, isAppearanceMode, isFontId,
+  type AppearancePreferences,
+} from '../design-system/appearance';
 import type { DashboardPreferences, HealthRecord, PersonalProfile } from '../services/health-data';
 
 type MyProfileProps = {
@@ -12,24 +15,18 @@ type MyProfileProps = {
   onPreferencesChange: (preferences: DashboardPreferences) => void;
   records: HealthRecord[];
   onRecordMetric: (metric: 'height' | 'weight', value: number) => void;
-  theme: DashboardTheme;
-  onThemeChange: (theme: DashboardTheme) => void;
+  appearance: AppearancePreferences;
+  onAppearanceChange: (appearance: AppearancePreferences) => void;
   onExport: () => void;
   onDelete: () => void;
 };
-
-const themeOptions: { id: DashboardTheme; name: string; color: string; surface: string }[] = [
-  { id: 'rafiki', name: 'Rafiki', color: '#167c68', surface: '#e9f5f1' },
-  { id: 'ocean', name: 'Ocean', color: '#197ba8', surface: '#e8f4f8' },
-  { id: 'rose', name: 'Rose', color: '#bd647f', surface: '#faeef2' },
-];
 
 function latestValue(records: HealthRecord[], metric: 'height' | 'weight'): number | null {
   const latest = records.filter(record => record.metric === metric && record.value !== null && record.quality === 'available').sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
   return latest?.value ?? null;
 }
 
-function MyProfile({ profile, onChange, onSave, savedNotice, preferences, onPreferencesChange, records, onRecordMetric, theme, onThemeChange, onExport, onDelete }: MyProfileProps) {
+function MyProfile({ profile, onChange, onSave, savedNotice, preferences, onPreferencesChange, records, onRecordMetric, appearance, onAppearanceChange, onExport, onDelete }: MyProfileProps) {
   const [height, setHeight] = useState(() => latestValue(records, 'height')?.toString() || '');
   const [weight, setWeight] = useState(() => latestValue(records, 'weight')?.toString() || '');
   const [showDelete, setShowDelete] = useState(false);
@@ -98,9 +95,37 @@ function MyProfile({ profile, onChange, onSave, savedNotice, preferences, onPref
 
       <aside className="profile-side-column">
         <section className="panel profile-section appearance-section">
-          <div className="profile-section-heading"><span className="profile-section-icon appearance-icon"><Palette size={17} /></span><div><h2>Appearance</h2><p>Choose your Rafiki theme.</p></div></div>
-          <div className="profile-theme-options" role="group" aria-label="App theme">
-            {themeOptions.map(option => <button key={option.id} className={`profile-theme-option ${theme === option.id ? 'selected' : ''}`} onClick={() => onThemeChange(option.id)} aria-pressed={theme === option.id}><span className="profile-theme-swatch" style={{ background: option.color }}><i style={{ background: option.surface }} /></span><span>{option.name}</span>{theme === option.id && <Check size={14} />}</button>)}
+          <div className="profile-section-heading"><span className="profile-section-icon appearance-icon"><Palette size={17} /></span><div><h2>Appearance</h2><p>Choose a mode, palette and font independently.</p></div></div>
+          <div className="appearance-controls">
+            <label className="appearance-setting" htmlFor="appearance-mode">
+              <span>Appearance mode</span>
+              <select id="appearance-mode" value={appearance.mode} onChange={event => {
+                const mode = event.currentTarget.value;
+                if (isAppearanceMode(mode)) onAppearanceChange({ ...appearance, mode });
+              }}>
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <fieldset className="appearance-palette-field">
+              <legend>Colour palette</legend>
+              <div className="profile-theme-options" role="group" aria-label="Colour palette">
+                {appearancePalettes.map(option => <button key={option.id} type="button" className={`profile-theme-option ${appearance.paletteId === option.id ? 'selected' : ''}`} onClick={() => onAppearanceChange({ ...appearance, paletteId: option.id })} aria-pressed={appearance.paletteId === option.id}>
+                  <span className="profile-theme-swatch" aria-hidden="true"><i style={{ background: option.light.accent }} /><i style={{ background: option.dark.accent }} /></span>
+                  <span>{option.name}</span>{appearance.paletteId === option.id && <Check size={14} />}
+                </button>)}
+              </div>
+            </fieldset>
+            <label className="appearance-setting" htmlFor="appearance-font">
+              <span>Font</span>
+              <select id="appearance-font" value={appearance.fontId} onChange={event => {
+                const fontId = event.currentTarget.value;
+                if (isFontId(fontId)) onAppearanceChange({ ...appearance, fontId });
+              }}>
+                {fontOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </select>
+            </label>
           </div>
         </section>
 

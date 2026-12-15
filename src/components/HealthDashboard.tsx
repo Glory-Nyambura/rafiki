@@ -5,14 +5,16 @@ import {
   Timer, Weight, Wind, X,
 } from 'lucide-react';
 import {
-  createHealthRecord, dateForKey, dateKeyFromDate, defaultDashboardPreferences,
-  primaryMetricIds, secondaryMetricIds, type DashboardPreferences, type HealthSource,
+  addDaysToDateKey, addMonthsToDateKey, createHealthRecord, dateForKey, dateKeyFromDate,
+  daysBetweenDateKeys, defaultDashboardPreferences, formatDateInAppTimeZone, hourInAppTimeZone,
+  primaryMetricIds, recordsForSimulationMode, secondaryMetricIds, type DashboardPreferences, type HealthSource,
   type HealthRecord, type MetricId,
 } from '../services/health-data';
+import type { PaletteId } from '../design-system/appearance';
 
 type IconType = ComponentType<{ size?: number; className?: string }>;
 type TimeRange = 'day' | 'week' | 'month';
-export type DashboardTheme = 'rafiki' | 'ocean' | 'rose';
+export type DashboardTheme = PaletteId;
 type DashboardProps = {
   records: HealthRecord[];
   deviceRecords: HealthRecord[];
@@ -25,7 +27,6 @@ type DashboardProps = {
   setPreferences: (preferences: DashboardPreferences | ((current: DashboardPreferences) => DashboardPreferences)) => void;
   simulationEnabled: boolean;
   cloudStatus: 'idle' | 'loading' | 'ready' | 'error';
-  signedIn: boolean;
 };
 
 const metricConfig: Record<MetricId, { label: string; short: string; icon: IconType; color: string; unit: string }> = {
@@ -43,12 +44,7 @@ const metricConfig: Record<MetricId, { label: string; short: string; icon: IconT
 };
 
 function datesEndingAt(endDate: string, count: number): string[] {
-  const end = dateForKey(endDate);
-  return Array.from({ length: count }, (_, index) => {
-    const date = new Date(end);
-    date.setDate(end.getDate() - (count - index - 1));
-    return dateKeyFromDate(date);
-  });
+  return Array.from({ length: count }, (_, index) => addDaysToDateKey(endDate, index - count + 1));
 }
 
 function recordsForDate(records: HealthRecord[], metric: MetricId, date: string): HealthRecord[] {
@@ -56,9 +52,7 @@ function recordsForDate(records: HealthRecord[], metric: MetricId, date: string)
 }
 
 function estimatedCycleDay(date: string, preferences: DashboardPreferences): number {
-  const start = dateForKey(preferences.lastPeriodStart);
-  const selected = dateForKey(date);
-  const elapsed = Math.floor((selected.getTime() - start.getTime()) / 86400000);
+  const elapsed = daysBetweenDateKeys(preferences.lastPeriodStart, date);
   return ((elapsed % preferences.cycleLength) + preferences.cycleLength) % preferences.cycleLength + 1;
 }
 
@@ -117,7 +111,7 @@ function ChartBars({ values, color, label, dense = false }: { values: { label: s
 
 function HeartRateChart({ items }: { items: HealthRecord[] }) {
   const byHour = Array.from({ length: 24 }, (_, hour) => {
-    const hourItems = items.filter(item => new Date(item.timestamp).getHours() === hour);
+    const hourItems = items.filter(item => hourInAppTimeZone(new Date(item.timestamp)) === hour);
     return preferredHeartRateRecord(hourItems);
   });
   const plot = { left: 34, right: 690, top: 14, bottom: 166 };
@@ -168,7 +162,7 @@ function MetricSparkline({ values, metric, color, sources }: { values: number[];
   </svg>;
 }
 
-function MetricCard({ metric, records, date, goal, onOpen, compact = false, displayOverride, noteOverride }: { metric: MetricId; records: HealthRecord[]; date: string; goal: number; onOpen: () => void; compact?: boolean; displayOverride?: string; noteOverride?: string }) {
+function MetricCard({ metric, records, date, goal, onOpen, compact = false, featured = false, displayOverride, noteOverride }: { metric: MetricId; records: HealthRecord[]; date: string; goal: number; onOpen: () => void; compact?: boolean; featured?: boolean; displayOverride?: string; noteOverride?: string }) {
   const config = metricConfig[metric];
   const Icon = config.icon;
   const dateRecords = recordsForDate(records, metric, date);
@@ -177,7 +171,7 @@ function MetricCard({ metric, records, date, goal, onOpen, compact = false, disp
   const isMissing = value === null && !displayOverride;
   const displayValue = displayOverride || (metric === 'steps' && value !== null ? `${formatValue(metric, value)} steps` : metric === 'bloodPressure' && record?.metadata?.diastolic !== undefined && value !== null ? `${Math.round(value)} / ${record.metadata.diastolic} mmHg` : formatValue(metric, value));
   const progress = (metric === 'steps' || metric === 'water') && value !== null ? Math.min(100, (value / goal) * 100) : null;
-  const note = isMissing ? 'No data recorded' : `${record ? sourceLabel(record.source) : 'Recorded'}${record ? ` · ${new Date(record.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+  const note = isMissing ? 'No data recorded' : `${record ? sourceLabel(record.source) : 'Recorded'}${record ? ` · ${formatDateInAppTimeZone(new Date(record.timestamp), { hour: '2-digit', minute: '2-digit' })}` : ''}`;
   const trendRecords = metric === 'heartRate'
     ? [...dateRecords].filter(item => item.quality === 'available' && item.value !== null).sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-12)
     : [];
@@ -186,39 +180,36 @@ function MetricCard({ metric, records, date, goal, onOpen, compact = false, disp
     : datesEndingAt(date, 7).map(day => dayValue(records, metric, day)).filter((item): item is number => item !== null);
   const cardNote = noteOverride || (progress !== null ? `${Math.round((value || 0) / goal * 100)}% of ${goal.toLocaleString()} ${metric === 'steps' ? 'step' : 'ml'} goal` : note);
 
-  return <button className={`metric-card ${compact ? 'metric-card-compact' : ''}`} onClick={onOpen} style={{ '--metric-accent': config.color } as React.CSSProperties}>
+  return <button className={`metric-card ${compact ? 'metric-card-compact' : ''} ${featured ? 'metric-card-featured' : ''}`} onClick={onOpen} style={{ '--metric-accent': config.color } as React.CSSProperties}>
     <span className="metric-card-main"><span className="metric-icon"><Icon size={21} /></span><span className="metric-card-copy"><span className="metric-card-heading">{config.label}<ArrowRight size={14} className="metric-open-icon" /></span><small>{cardNote}</small></span><strong className={`metric-card-value ${isMissing ? 'metric-no-data' : ''}`}>{displayValue}</strong></span>
     <span className="metric-card-trend"><MetricSparkline values={trendValues} metric={metric} color={config.color} sources={metric === 'heartRate' ? trendRecords.map(item => item.source) : undefined} />{progress !== null && <span className="metric-progress-wrap"><span className="metric-progress"><i style={{ width: `${progress}%` }} /></span><small>{Math.round(progress)}%</small></span>}</span>
   </button>;
 }
 
-function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice, setRecords, selectedDate, setSelectedDate, preferences, setPreferences, simulationEnabled, cloudStatus, signedIn }: DashboardProps) {
+function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice, setRecords, selectedDate, setSelectedDate, preferences, setPreferences, simulationEnabled, cloudStatus }: DashboardProps) {
   const [detailMetric, setDetailMetric] = useState<MetricId | null>(null);
   const [range, setRange] = useState<TimeRange>('week');
   const [showManage, setShowManage] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => dateForKey(selectedDate));
+  const [calendarMonth, setCalendarMonth] = useState(selectedDate);
   const dashboardRecords = [
-    ...(simulationEnabled ? records : records.filter(record => record.source !== 'simulator')),
+    ...recordsForSimulationMode(records, simulationEnabled),
     ...deviceRecords,
   ];
   const today = dateKeyFromDate(new Date());
   const selectedIsToday = selectedDate === today;
-  const selectedDateLabel = dateForKey(selectedDate).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const selectedDateLabel = formatDateInAppTimeZone(dateForKey(selectedDate), { weekday: 'long', month: 'long', day: 'numeric' });
   const primaryVisible = preferences.order.filter(metric => primaryMetricIds.includes(metric) && preferences.visible.includes(metric));
   const secondaryVisible = preferences.order.filter(metric => secondaryMetricIds.includes(metric) && preferences.visible.includes(metric));
   const weekDates = datesEndingAt(selectedDate, 7);
   const rangeDates = range === 'day' ? [selectedDate] : datesEndingAt(selectedDate, range === 'week' ? 7 : 30);
   const cycleDay = estimatedCycleDay(selectedDate, preferences);
-  const cycleStart = dateForKey(preferences.lastPeriodStart);
-  const selectedCycleDate = dateForKey(selectedDate);
-  const cyclesElapsed = Math.max(0, Math.floor((selectedCycleDate.getTime() - cycleStart.getTime()) / (preferences.cycleLength * 86400000)));
-  const estimatedNextPeriod = new Date(cycleStart);
-  estimatedNextPeriod.setDate(cycleStart.getDate() + (cyclesElapsed + 1) * preferences.cycleLength);
+  const cyclesElapsed = Math.max(0, Math.floor(daysBetweenDateKeys(preferences.lastPeriodStart, selectedDate) / preferences.cycleLength));
+  const estimatedNextPeriod = dateForKey(addDaysToDateKey(preferences.lastPeriodStart, (cyclesElapsed + 1) * preferences.cycleLength));
 
   function addReading(metric: MetricId, value: number, unit: string, metadata: HealthRecord['metadata'] = {}) {
-    const newRecord = createHealthRecord(metric, value, unit, dateForKey(selectedDate, new Date().getHours()), metadata);
+    const newRecord = createHealthRecord(metric, value, unit, dateForKey(selectedDate, hourInAppTimeZone(new Date())), metadata);
     setRecords(current => [...current, newRecord]);
   }
 
@@ -243,11 +234,13 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
   }
 
   function calendarControl() {
-    const firstDay = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
-    const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
-    const cells = [...Array(firstDay.getDay()).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+    const [year, month] = calendarMonth.split('-').map(Number);
+    const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const cells = [...Array(firstWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
     const datesWithRecords = new Set(dashboardRecords.map(record => dateKeyFromDate(new Date(record.timestamp))));
-    return <div className="calendar-popover-wrap"><button className="health-calendar-control" title="Choose a date across all health metrics" aria-label="Open health history calendar" aria-expanded={showCalendar} onClick={() => { setCalendarMonth(dateForKey(selectedDate)); setShowCalendar(value => !value); }}><CalendarDays size={16} /><span>{dateForKey(selectedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span></button>{showCalendar && <div className="health-calendar-popover" role="dialog" aria-label="Health history calendar"><div className="health-calendar-heading"><button aria-label="Previous month" onClick={() => setCalendarMonth(date => new Date(date.getFullYear(), date.getMonth() - 1, 1))}><ArrowLeft size={14} /></button><strong>{calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong><button aria-label="Next month" disabled={new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1) > new Date(new Date().getFullYear(), new Date().getMonth(), 1)} onClick={() => setCalendarMonth(date => new Date(date.getFullYear(), date.getMonth() + 1, 1))}><ArrowRight size={14} /></button></div><div className="health-calendar-grid">{['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => { if (!day) return <span className="calendar-empty-cell" key={`empty-${index}`} />; const date = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day); const key = dateKeyFromDate(date); const hasRecords = datesWithRecords.has(key); const future = date > new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()); return <button key={key} className={`calendar-day ${key === selectedDate ? 'selected' : ''} ${hasRecords ? 'has-records' : ''}`} disabled={future} aria-label={`${date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}${hasRecords ? ', records available' : ', no records'}`} title={hasRecords ? 'Records available' : 'No records'} onClick={() => { setSelectedDate(key); setShowCalendar(false); }}>{day}{hasRecords && <i />}</button>; })}</div><div className="calendar-key"><span><i /> Records available</span><span>No mark · No records</span></div></div>}</div>;
+    const currentMonth = dateKeyFromDate(new Date()).slice(0, 7);
+    return <div className="calendar-popover-wrap"><button className="health-calendar-control" title="Choose a date across all health metrics" aria-label="Open health history calendar" aria-expanded={showCalendar} onClick={() => { setCalendarMonth(selectedDate); setShowCalendar(value => !value); }}><CalendarDays size={16} /><span>{formatDateInAppTimeZone(dateForKey(selectedDate), { month: 'short', day: 'numeric', year: 'numeric' })}</span></button>{showCalendar && <div className="health-calendar-popover" role="dialog" aria-label="Health history calendar"><div className="health-calendar-heading"><button aria-label="Previous month" onClick={() => setCalendarMonth(date => addMonthsToDateKey(date, -1))}><ArrowLeft size={14} /></button><strong>{formatDateInAppTimeZone(dateForKey(calendarMonth), { month: 'long', year: 'numeric' })}</strong><button aria-label="Next month" disabled={calendarMonth.slice(0, 7) >= currentMonth} onClick={() => setCalendarMonth(date => addMonthsToDateKey(date, 1))}><ArrowRight size={14} /></button></div><div className="health-calendar-grid">{['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => { if (!day) return <span className="calendar-empty-cell" key={`empty-${index}`} />; const key = `${calendarMonth.slice(0, 7)}-${String(day).padStart(2, '0')}`; const hasRecords = datesWithRecords.has(key); const future = key > dateKeyFromDate(new Date()); return <button key={key} className={`calendar-day ${key === selectedDate ? 'selected' : ''} ${hasRecords ? 'has-records' : ''}`} disabled={future} aria-label={`${formatDateInAppTimeZone(dateForKey(key), { month: 'long', day: 'numeric' })}${hasRecords ? ', records available' : ', no records'}`} title={hasRecords ? 'Records available' : 'No records'} onClick={() => { setSelectedDate(key); setShowCalendar(false); }}>{day}{hasRecords && <i />}</button>; })}</div><div className="calendar-key"><span><i /> Records available</span><span>No mark · No records</span></div></div>}</div>;
   }
 
   function dateAndRangeControls(showRanges = true) {
@@ -265,7 +258,7 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
         return samples.map(item => {
           if (detailMetric === 'water') waterTotal += item.value || 0;
           const value = detailMetric === 'water' ? waterTotal : item.value;
-          const label = new Date(item.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+          const label = formatDateInAppTimeZone(new Date(item.timestamp), { hour: '2-digit', minute: '2-digit', hour12: false });
           const detail = detailMetric === 'bloodPressure' && item.metadata?.diastolic !== undefined
             ? `${item.value} / ${item.metadata.diastolic} mmHg`
             : detailMetric === 'water' ? `${waterTotal} ml total` : formatValue(detailMetric, value);
@@ -275,7 +268,7 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
       : rangeDates.map(date => {
         const selectedRecord = detailMetric === 'heartRate' ? dayRecord(dashboardRecords, detailMetric, date) : undefined;
         const dateValue = detailMetric === 'cycle' ? estimatedCycleDay(date, preferences) : selectedRecord?.value ?? dayValue(dashboardRecords, detailMetric, date);
-        const label = range === 'day' ? `${String(dateForKey(date).getHours()).padStart(2, '0')}:00` : dateForKey(date).toLocaleDateString(undefined, { weekday: range === 'week' ? 'short' : undefined, day: range === 'month' ? 'numeric' : undefined });
+        const label = range === 'day' ? `${String(hourInAppTimeZone(dateForKey(date))).padStart(2, '0')}:00` : formatDateInAppTimeZone(dateForKey(date), { weekday: range === 'week' ? 'short' : undefined, day: range === 'month' ? 'numeric' : undefined });
         const detail = dateValue === null ? 'No reading' : formatValue(detailMetric, dateValue);
         return { label, value: dateValue, detail, ...(selectedRecord ? { source: selectedRecord.source } : {}) };
       });
@@ -295,14 +288,14 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
       : chartValues;
     const lastRecord = detailMetric === 'heartRate' ? preferredHeartRateRecord(scopedRecords) : latestAvailable(scopedRecords);
     const lastRecordSource = lastRecord ? sourceLabel(lastRecord.source) : 'No records for this period';
-    const periodCaption = range === 'day' ? selectedDateLabel : `${range === 'week' ? '7 days' : '30 days'} ending ${dateForKey(selectedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    const periodCaption = range === 'day' ? selectedDateLabel : `${range === 'week' ? '7 days' : '30 days'} ending ${formatDateInAppTimeZone(dateForKey(selectedDate), { month: 'short', day: 'numeric' })}`;
 
     return <div className="health-page">
       <div className="health-page-heading"><div><button className="health-back-button" onClick={() => setDetailMetric(null)}><ArrowLeft size={15} /> Health dashboard</button><div className="health-title-row"><span className="health-title-icon" style={{ color: config.color }}><Icon size={19} /></span><div><div className="eyebrow">METRIC DETAILS</div><h1>{config.label}</h1></div></div><p>{periodCaption} · {detailMetric === 'cycle' ? 'Estimate' : lastRecordSource}</p></div>{dateAndRangeControls()}</div>
       <div className="metric-detail-grid">
         <section className="health-panel metric-detail-main"><div className="health-panel-header"><div><span className="eyebrow">{range.toUpperCase()} SUMMARY</span><h2>{config.label} trend</h2></div><span className="metric-source-badge"><i /> {detailMetric === 'cycle' ? 'ESTIMATE' : lastRecord ? sourceLabel(lastRecord.source).toUpperCase() : 'NO DATA'}</span></div>
           {range === 'day' && detailMetric === 'heartRate' ? <HeartRateChart items={scopedRecords} /> : <>
-            <div className="detail-current-reading"><strong>{detailMetric === 'cycle' ? `Cycle day ${cycleDay}` : detailMetric === 'bloodPressure' && lastRecord?.metadata?.diastolic !== undefined ? `${lastRecord.value} / ${lastRecord.metadata.diastolic} mmHg` : formatValue(detailMetric, aggregate === null ? null : detailMetric === 'steps' || detailMetric === 'water' || detailMetric === 'exercise' ? aggregate : Number(aggregate.toFixed(1)))}</strong><span>{detailMetric === 'cycle' ? `Next period estimated ${estimatedNextPeriod.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : range === 'day' ? 'Recorded value' : detailMetric === 'steps' || detailMetric === 'water' || detailMetric === 'exercise' ? 'Period total' : 'Period average'}</span></div>
+            <div className="detail-current-reading"><strong>{detailMetric === 'cycle' ? `Cycle day ${cycleDay}` : detailMetric === 'bloodPressure' && lastRecord?.metadata?.diastolic !== undefined ? `${lastRecord.value} / ${lastRecord.metadata.diastolic} mmHg` : formatValue(detailMetric, aggregate === null ? null : detailMetric === 'steps' || detailMetric === 'water' || detailMetric === 'exercise' ? aggregate : Number(aggregate.toFixed(1)))}</strong><span>{detailMetric === 'cycle' ? `Next period estimated ${formatDateInAppTimeZone(estimatedNextPeriod, { month: 'short', day: 'numeric' })}` : range === 'day' ? 'Recorded value' : detailMetric === 'steps' || detailMetric === 'water' || detailMetric === 'exercise' ? 'Period total' : 'Period average'}</span></div>
             <ChartBars values={detailValues || []} color={config.color} label={`${config.label} ${range} chart`} dense={range === 'month'} />
             {range === 'day' && detailMetric === 'sleep' && <SleepStages items={recordsForDate(dashboardRecords, 'sleep', selectedDate)} />}
           </>}
@@ -314,8 +307,8 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
           {detailMetric === 'weight' || detailMetric === 'height' ? <MetricEntry metric={detailMetric} onSave={value => addReading(detailMetric, value, config.unit)} /> : null}
           {detailMetric === 'water' ? <div className="water-actions"><button onClick={() => addReading('water', 250, 'ml')}><Plus size={14} /> 250 ml</button><button onClick={() => addReading('water', 500, 'ml')}><Plus size={14} /> 500 ml</button></div> : null}
           {detailMetric === 'bloodPressure' ? <BloodPressureEntry onSave={(systolic, diastolic) => addReading('bloodPressure', systolic, 'mmHg', { diastolic })} /> : null}
-          {detailMetric === 'exercise' && <div className="exercise-history-list"><strong>Activity records</strong>{scopedRecords.filter(item => item.quality === 'available').sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 8).map(item => <div key={item.id}><span>{new Date(item.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {item.metadata?.type || 'Activity'}</span><small>{item.value} min · {item.metadata?.calories || '—'} kcal · {item.metadata?.distanceKm || '—'} km</small></div>)}{!scopedRecords.length && <small>No exercise recorded for this period.</small>}</div>}
-          {detailMetric === 'cycle' && <><button className="record-period-button" onClick={recordPeriodStart}><CalendarDays size={14} /> Record period started on this date</button><div className="period-history"><strong>Recorded period starts</strong>{dashboardRecords.filter(item => item.metric === 'cycle' && item.metadata?.event === 'period-start').sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5).map(item => <span key={item.id}>{new Date(item.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>)}{!dashboardRecords.some(item => item.metric === 'cycle' && item.metadata?.event === 'period-start') && <small>No period starts recorded yet.</small>}</div><p className="estimate-explanation">Prediction uses your entered cycle length and recorded period starts. Timing can vary; this is an estimate, not medical advice.</p></>}
+          {detailMetric === 'exercise' && <div className="exercise-history-list"><strong>Activity records</strong>{scopedRecords.filter(item => item.quality === 'available').sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 8).map(item => <div key={item.id}><span>{formatDateInAppTimeZone(new Date(item.timestamp), { month: 'short', day: 'numeric' })} · {item.metadata?.type || 'Activity'}</span><small>{item.value} min · {item.metadata?.calories || '—'} kcal · {item.metadata?.distanceKm || '—'} km</small></div>)}{!scopedRecords.length && <small>No exercise recorded for this period.</small>}</div>}
+          {detailMetric === 'cycle' && <><button className="record-period-button" onClick={recordPeriodStart}><CalendarDays size={14} /> Record period started on this date</button><div className="period-history"><strong>Recorded period starts</strong>{dashboardRecords.filter(item => item.metric === 'cycle' && item.metadata?.event === 'period-start').sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5).map(item => <span key={item.id}>{formatDateInAppTimeZone(new Date(item.timestamp), { month: 'short', day: 'numeric', year: 'numeric' })}</span>)}{!dashboardRecords.some(item => item.metric === 'cycle' && item.metadata?.event === 'period-start') && <small>No period starts recorded yet.</small>}</div><p className="estimate-explanation">Prediction uses your entered cycle length and recorded period starts. Timing can vary; this is an estimate, not medical advice.</p></>}
         </aside>
       </div>
     </div>;
@@ -326,15 +319,15 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
   const sleepRecord = latestAvailable(recordsForDate(dashboardRecords, 'sleep', selectedDate));
   const recentDeviceRecords = [...deviceRecords].filter(record => record.metric === 'heartRate' && record.quality === 'available').sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5);
   const latestDeviceRecord = recentDeviceRecords[0];
-  const stepBars = weekDates.map(date => ({ label: dateForKey(date).toLocaleDateString(undefined, { weekday: 'short' }), value: dayValue(dashboardRecords, 'steps', date), detail: formatValue('steps', dayValue(dashboardRecords, 'steps', date)) }));
-  const sleepBars = weekDates.map(date => ({ label: dateForKey(date).toLocaleDateString(undefined, { weekday: 'short' }), value: dayValue(dashboardRecords, 'sleep', date), detail: formatValue('sleep', dayValue(dashboardRecords, 'sleep', date)) }));
+  const stepBars = weekDates.map(date => ({ label: formatDateInAppTimeZone(dateForKey(date), { weekday: 'short' }), value: dayValue(dashboardRecords, 'steps', date), detail: formatValue('steps', dayValue(dashboardRecords, 'steps', date)) }));
+  const sleepBars = weekDates.map(date => ({ label: formatDateInAppTimeZone(dateForKey(date), { weekday: 'short' }), value: dayValue(dashboardRecords, 'sleep', date), detail: formatValue('sleep', dayValue(dashboardRecords, 'sleep', date)) }));
   return <div className="health-page">
     <div className="health-page-heading"><div><div className="eyebrow">RAFIKI HEALTH</div><h1>Good morning, Glory.</h1><p>{selectedDateLabel}{selectedIsToday ? ' · Today' : ' · Historical view'} <span className="health-simulated-label"><i /> SIMULATION MODE {simulationEnabled ? 'ON' : 'OFF'}</span></p></div><div className="health-heading-actions">{dateAndRangeControls(false)}<button className="health-customize-button" onClick={() => setShowManage(true)}><Settings2 size={15} /> Customize</button></div></div>
-    <section className="health-summary-strip" aria-live="polite"><div><span className="summary-indicator"><HeartPulse size={16} /></span><span><strong>Physical watch · Utarudi GS77</strong><small>{latestDeviceRecord ? `Latest: ${latestDeviceRecord.value} bpm · ${new Date(latestDeviceRecord.timestamp).toLocaleString()} · Bluetooth device reading` : cloudStatus === 'loading' ? 'Loading your private device readings…' : cloudStatus === 'error' ? 'Cloud sync is unavailable; your device records are not shown.' : !signedIn ? 'Sign in to check private cloud readings. Demo records remain separate.' : 'No physical device readings have been uploaded yet.'}</small>{recentDeviceRecords.length > 1 && <small>Recent actual readings: {recentDeviceRecords.slice(0, 4).map(record => `${record.value} bpm · ${new Date(record.timestamp).toLocaleTimeString()}`).join(' · ')}</small>}</span></div>{pairedDevices.length ? <span className="health-record-count">{pairedDevices.filter(device => !device.revokedAt).map(device => <span key={device.id}>{device.name} · Paired{device.lastSyncAt ? ` · last sync ${new Date(device.lastSyncAt).toLocaleString()}` : ' · awaiting sync'} <button className="text-button" onClick={() => onRevokeDevice(device.id)}>Revoke</button></span>)}</span> : <span className="health-record-count">No paired Android device</span>}</section>
-    <div className="health-summary-strip"><div><span className="summary-indicator"><ShieldCheck size={16} /></span><span><strong>All metrics are for wellness tracking</strong><small>Simulated readings are examples, not medical measurements.</small></span></div><span className="health-record-count">{dashboardRecords.filter(record => dateKeyFromDate(new Date(record.timestamp)) === selectedDate).length} records on this date</span></div>
+    <section className="health-summary-strip" aria-live="polite"><div><span className="summary-indicator"><HeartPulse size={16} /></span><span><strong>Physical watch · Utarudi GS77</strong><small>{latestDeviceRecord ? `Latest: ${latestDeviceRecord.value} bpm · ${formatDateInAppTimeZone(new Date(latestDeviceRecord.timestamp), { dateStyle: 'medium', timeStyle: 'short' })} · Bluetooth device reading` : cloudStatus === 'loading' ? 'Loading private device readings…' : cloudStatus === 'error' ? 'Cloud sync is unavailable; device readings are not shown.' : 'Cloud readings are unavailable until Rafiki account sync is deployed.'}</small>{recentDeviceRecords.length > 1 && <small>Recent actual readings: {recentDeviceRecords.slice(0, 4).map(record => `${record.value} bpm · ${formatDateInAppTimeZone(new Date(record.timestamp), { hour: '2-digit', minute: '2-digit' })}`).join(' · ')}</small>}</span></div>{pairedDevices.length ? <span className="health-record-count">{pairedDevices.filter(device => !device.revokedAt).map(device => <span key={device.id}>{device.name} · Paired{device.lastSyncAt ? ` · last sync ${formatDateInAppTimeZone(new Date(device.lastSyncAt), { dateStyle: 'medium', timeStyle: 'short' })}` : ' · awaiting sync'} <button className="text-button" onClick={() => onRevokeDevice(device.id)}>Revoke</button></span>)}</span> : <span className="health-record-count">No paired Android device</span>}</section>
+    <div className="health-summary-strip health-wellness-note"><div><span className="summary-indicator"><ShieldCheck size={16} /></span><span><strong>All metrics are for wellness tracking</strong><small>Simulated readings are examples, not medical measurements.</small></span></div><span className="health-record-count">{dashboardRecords.filter(record => dateKeyFromDate(new Date(record.timestamp)) === selectedDate).length} records on this date</span></div>
 
     <section className="health-section"><div className="health-section-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Primary health metrics</h2></div><span className="section-side-note">Select a metric to explore history</span></div>
-      {primaryVisible.length ? <div className="metric-card-grid">{primaryVisible.map(metric => <MetricCard key={metric} metric={metric} records={dashboardRecords} date={selectedDate} goal={preferences.stepGoal} onOpen={() => { setDetailMetric(metric); setRange('week'); }} />)}</div> : <EmptyMetrics onManage={() => setShowManage(true)} />}
+      {primaryVisible.length ? <div className="metric-card-grid">{primaryVisible.map((metric, index) => <MetricCard key={metric} metric={metric} records={dashboardRecords} date={selectedDate} goal={preferences.stepGoal} featured={index === 0 && primaryVisible.length > 1} onOpen={() => { setDetailMetric(metric); setRange('week'); }} />)}</div> : <EmptyMetrics onManage={() => setShowManage(true)} />}
     </section>
 
     <div className="health-visual-grid">
@@ -343,7 +336,7 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
         {heartRateItems.some(item => item.quality === 'available') ? <HeartRateChart items={heartRateItems} /> : <div className="chart-empty"><HeartPulse size={20} /><strong>No heart-rate readings</strong><span>No sensor data was recorded for this date.</span></div>}
       </section>
       <section className="health-panel steps-panel"><div className="health-panel-header"><div><span className="eyebrow">LAST 7 DAYS</span><h2><Footprints size={17} /> Steps</h2></div><button className="health-link-button" onClick={() => { setDetailMetric('steps'); setRange('week'); }}>Details <ArrowRight size={14} /></button></div>
-        <div className="mini-chart-total"><strong>{formatValue('steps', dayValue(dashboardRecords, 'steps', selectedDate))}</strong><span>steps on {selectedIsToday ? 'today' : dateForKey(selectedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></div><ChartBars values={stepBars} color={metricConfig.steps.color} label="Steps for the last seven days" />
+        <div className="mini-chart-total"><strong>{formatValue('steps', dayValue(dashboardRecords, 'steps', selectedDate))}</strong><span>steps on {selectedIsToday ? 'today' : formatDateInAppTimeZone(dateForKey(selectedDate), { month: 'short', day: 'numeric' })}</span></div><ChartBars values={stepBars} color={metricConfig.steps.color} label="Steps for the last seven days" />
       </section>
     </div>
 
@@ -352,14 +345,14 @@ function HealthDashboard({ records, deviceRecords, pairedDevices, onRevokeDevice
         <div className="mini-chart-total"><strong>{sleepRecord ? formatValue('sleep', sleepRecord.value) : 'No data'}</strong><span>duration</span></div><ChartBars values={sleepBars} color={metricConfig.sleep.color} label="Sleep duration for the last seven days" />{sleepRecord && <SleepStages items={recordsForDate(dashboardRecords, 'sleep', selectedDate)} />}
       </section>
       <section className="health-panel stress-panel"><div className="health-panel-header"><div><span className="eyebrow">WELLNESS TREND</span><h2><Wind size={17} /> Stress level</h2></div><button className="health-link-button" onClick={() => { setDetailMetric('stress'); setRange('week'); }}>Details <ArrowRight size={14} /></button></div>
-        <ChartBars values={weekDates.map(date => ({ label: dateForKey(date).toLocaleDateString(undefined, { weekday: 'short' }), value: dayValue(dashboardRecords, 'stress', date), detail: formatValue('stress', dayValue(dashboardRecords, 'stress', date)) }))} color={metricConfig.stress.color} label="Stress indicator for the last seven days" /><p className="chart-footnote">A simulated trend indicator, not a clinical score.</p>
+        <ChartBars values={weekDates.map(date => ({ label: formatDateInAppTimeZone(dateForKey(date), { weekday: 'short' }), value: dayValue(dashboardRecords, 'stress', date), detail: formatValue('stress', dayValue(dashboardRecords, 'stress', date)) }))} color={metricConfig.stress.color} label="Stress indicator for the last seven days" /><p className="chart-footnote">A simulated trend indicator, not a clinical score.</p>
       </section>
     </div>
 
     <section className="health-section wellness-section"><div className="health-section-heading"><div><span className="eyebrow">PERSONAL TRACKING</span><h2>Wellness and more</h2></div><button className="health-link-button" onClick={() => setShowSettings(true)}><Bell size={14} /> Goals & reminders</button></div>
-      {secondaryVisible.length ? <div className="metric-card-grid secondary-metric-grid">{secondaryVisible.map(metric => <MetricCard key={metric} metric={metric} records={dashboardRecords} date={selectedDate} goal={metric === 'water' ? preferences.waterGoal : preferences.stepGoal} compact displayOverride={metric === 'cycle' ? `Day ${cycleDay}` : undefined} noteOverride={metric === 'cycle' ? `Next period est. ${estimatedNextPeriod.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : undefined} onOpen={() => { setDetailMetric(metric); setRange('week'); }} />)}</div> : <EmptyMetrics onManage={() => setShowManage(true)} />}
-      <div className="wellness-quick-actions"><div className="water-quick-entry"><span className="quick-action-icon"><Droplets size={16} /></span><span><strong>Hydration</strong><small>{Math.round((dayValue(records, 'water', selectedDate) || 0) / preferences.waterGoal * 100)}% of {preferences.waterGoal} ml goal</small></span><button aria-label="Log 250 millilitres of water" onClick={() => addReading('water', 250, 'ml')}><Plus size={15} /> 250 ml</button></div>
-        <div className="cycle-summary"><span className="quick-action-icon cycle-icon"><CalendarDays size={16} /></span><span><strong>Cycle estimate</strong><small>Day {cycleDay} · Next period estimated {estimatedNextPeriod.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></span><span className="estimate-tag">ESTIMATE</span></div></div>
+      {secondaryVisible.length ? <div className="metric-card-grid secondary-metric-grid">{secondaryVisible.map(metric => <MetricCard key={metric} metric={metric} records={dashboardRecords} date={selectedDate} goal={metric === 'water' ? preferences.waterGoal : preferences.stepGoal} compact displayOverride={metric === 'cycle' ? `Day ${cycleDay}` : undefined} noteOverride={metric === 'cycle' ? `Next period est. ${formatDateInAppTimeZone(estimatedNextPeriod, { month: 'short', day: 'numeric' })}` : undefined} onOpen={() => { setDetailMetric(metric); setRange('week'); }} />)}</div> : <EmptyMetrics onManage={() => setShowManage(true)} />}
+      <div className="wellness-quick-actions"><div className="water-quick-entry"><span className="quick-action-icon"><Droplets size={16} /></span><span><strong>Hydration</strong><small>{Math.round((dayValue(dashboardRecords, 'water', selectedDate) || 0) / preferences.waterGoal * 100)}% of {preferences.waterGoal} ml goal</small></span><button aria-label="Log 250 millilitres of water" onClick={() => addReading('water', 250, 'ml')}><Plus size={15} /> 250 ml</button></div>
+        <div className="cycle-summary"><span className="quick-action-icon cycle-icon"><CalendarDays size={16} /></span><span><strong>Cycle estimate</strong><small>Day {cycleDay} · Next period estimated {formatDateInAppTimeZone(estimatedNextPeriod, { month: 'short', day: 'numeric' })}</small></span><span className="estimate-tag">ESTIMATE</span></div></div>
     </section>
 
     {showManage && <div className="health-modal-backdrop" role="presentation" onMouseDown={event => event.target === event.currentTarget && setShowManage(false)}><section className="health-modal" role="dialog" aria-modal="true" aria-labelledby="manage-title"><div className="health-modal-heading"><div><span className="eyebrow">PERSONALISE</span><h2 id="manage-title">Manage dashboard</h2></div><button className="icon-button" onClick={() => setShowManage(false)} aria-label="Close dashboard settings"><X size={17} /></button></div><p>Choose which cards to show and arrange their order. Hiding a card never removes its records.</p>

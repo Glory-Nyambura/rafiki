@@ -14,6 +14,10 @@ export type HealthRecord = {
   metadata?: Record<string, string | number | boolean>;
 };
 
+export function recordsForSimulationMode(records: HealthRecord[], simulationEnabled: boolean): HealthRecord[] {
+  return simulationEnabled ? records : records.filter(record => record.source !== 'simulator');
+}
+
 export const metricIds: MetricId[] = ['steps', 'heartRate', 'bloodPressure', 'stress', 'sleep', 'spo2', 'exercise', 'weight', 'height', 'water', 'cycle'];
 export const primaryMetricIds: MetricId[] = ['steps', 'heartRate', 'bloodPressure', 'stress', 'sleep', 'spo2'];
 export const secondaryMetricIds: MetricId[] = ['exercise', 'weight', 'height', 'water', 'cycle'];
@@ -21,6 +25,43 @@ export const healthRecordsKey = 'rafiki-health-records-v1';
 export const dashboardPrefsKey = 'rafiki-health-dashboard-prefs-v1';
 export const selectedDateKey = 'rafiki-health-selected-date-v1';
 export const demoUserId = 'demo-user';
+export const appTimeZone = import.meta.env.VITE_TIME_ZONE || 'Africa/Nairobi';
+
+const zonedDateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: appTimeZone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+type ZonedDateParts = { year: number; month: number; day: number; hour: number; minute: number; second: number };
+
+function zonedDateParts(date: Date): ZonedDateParts {
+  const parts = zonedDateTimeFormatter.formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+  return {
+    year: values.year,
+    month: values.month,
+    day: values.day,
+    hour: values.hour,
+    minute: values.minute,
+    second: values.second,
+  };
+}
+
+function dateKeyFromParts(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function parseDateKey(dateKey: string): { year: number; month: number; day: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) throw new RangeError(`Invalid date key: ${dateKey}`);
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+}
 
 export type DashboardPreferences = {
   visible: MetricId[];
@@ -84,12 +125,49 @@ export const defaultDashboardPreferences: DashboardPreferences = {
 };
 
 export function dateKeyFromDate(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const { year, month, day } = zonedDateParts(date);
+  return dateKeyFromParts(year, month, day);
 }
 
 export function dateForKey(dateKey: string, hour = 12): Date {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Date(year, month - 1, day, hour, 0, 0, 0);
+  const { year, month, day } = parseDateKey(dateKey);
+  const targetUtc = Date.UTC(year, month - 1, day, hour);
+  const represented = zonedDateParts(new Date(targetUtc));
+  const representedAsUtc = Date.UTC(
+    represented.year,
+    represented.month - 1,
+    represented.day,
+    represented.hour,
+    represented.minute,
+    represented.second,
+  );
+  return new Date(targetUtc - (representedAsUtc - targetUtc));
+}
+
+export function hourInAppTimeZone(date: Date): number {
+  return zonedDateParts(date).hour;
+}
+
+export function formatDateInAppTimeZone(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(undefined, { ...options, timeZone: appTimeZone }).format(date);
+}
+
+export function addDaysToDateKey(dateKey: string, days: number): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return dateKeyFromParts(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+}
+
+export function addMonthsToDateKey(dateKey: string, months: number): string {
+  const { year, month } = parseDateKey(dateKey);
+  const date = new Date(Date.UTC(year, month - 1 + months, 1));
+  return dateKeyFromParts(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+export function daysBetweenDateKeys(startDate: string, endDate: string): number {
+  const start = parseDateKey(startDate);
+  const end = parseDateKey(endDate);
+  return (Date.UTC(end.year, end.month - 1, end.day) - Date.UTC(start.year, start.month - 1, start.day)) / 86400000;
 }
 
 function record(metric: MetricId, value: number | null, unit: string, dateKey: string, hour: number, metadata: HealthRecord['metadata'] = {}, quality: HealthQuality = 'available'): HealthRecord {
@@ -109,11 +187,11 @@ function record(metric: MetricId, value: number | null, unit: string, dateKey: s
 export function seedDemoRecords(today = new Date()): HealthRecord[] {
   const records: HealthRecord[] = [];
   const todayKey = dateKeyFromDate(today);
-  const currentHour = today.getHours();
+  const currentHour = hourInAppTimeZone(today);
   for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo);
-    const dateKey = dateKeyFromDate(date);
-    const dayIndex = Math.floor(date.getTime() / 86400000);
+    const dateKey = addDaysToDateKey(todayKey, -daysAgo);
+    const { year, month, day } = parseDateKey(dateKey);
+    const dayIndex = Math.floor(Date.UTC(year, month - 1, day) / 86400000);
     const steps = 4300 + ((dayIndex * 673) % 6600);
     const sleepMinutes = 372 + ((dayIndex * 37) % 108);
     const deep = Math.round(sleepMinutes * 0.22);
@@ -157,9 +235,10 @@ export function loadHealthRecords(seedIfEmpty = true): HealthRecord[] {
     const parsed: unknown = JSON.parse(stored);
     if (Array.isArray(parsed) && parsed.every(item => item && typeof item === 'object' && metricIds.includes((item as HealthRecord).metric))) {
       const today = dateKeyFromDate(new Date());
-      const currentHour = new Date().getHours();
+      const currentHour = hourInAppTimeZone(new Date());
       return (parsed as HealthRecord[]).flatMap(item => {
-        if (item.source !== 'simulator' || dateKeyFromDate(new Date(item.timestamp)) !== today || new Date(item.timestamp).getHours() <= currentHour) return [item];
+        const timestamp = new Date(item.timestamp);
+        if (item.source !== 'simulator' || dateKeyFromDate(timestamp) !== today || hourInAppTimeZone(timestamp) <= currentHour) return [item];
         if (item.metric === 'heartRate') return [{ ...item, value: null, quality: 'unavailable' as const }];
         if (item.metric === 'steps') return [{ ...item, value: item.value === null ? null : Math.round(item.value * Math.min(1, Math.max(0.1, currentHour / 18))), timestamp: dateForKey(today, currentHour).toISOString() }];
         return [];

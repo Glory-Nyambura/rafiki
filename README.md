@@ -28,9 +28,12 @@ cd ~/Projects/rafiki
 node --version
 npm --version
 npm install
+cp -n .env.example .env
 npm run dev
 ```
 Open the local URL printed by Vite, normally `http://localhost:5173`.
+
+The dashboard uses `VITE_TIME_ZONE` for calendar dates and displayed times. The default is `Africa/Nairobi`; timestamps remain stored in UTC. Restart Vite or rebuild the Android dashboard after changing this setting.
 
 Build check:
 ```bash

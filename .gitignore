@@ -17,6 +17,7 @@ ml/datasets/processed/**
 *.tsbuildinfo
 
 # Android generated files
+.kotlin/
 **/.gradle/
 **/build/
 local.properties

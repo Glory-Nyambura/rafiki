@@ -1,4 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url('./assets/fonts/dm-sans-latin.woff2') format('woff2')}
+@font-face{font-family:Manrope;font-style:normal;font-weight:400 800;font-display:swap;src:url('./assets/fonts/manrope-latin.woff2') format('woff2')}
+@font-face{font-family:'PT Sans';font-style:normal;font-weight:400;font-display:swap;src:url('./assets/fonts/pt-sans-latin-regular.woff2') format('woff2')}
+@font-face{font-family:'PT Sans';font-style:normal;font-weight:700;font-display:swap;src:url('./assets/fonts/pt-sans-latin-bold.woff2') format('woff2')}
+@font-face{font-family:'Atkinson Hyperlegible';font-style:normal;font-weight:400;font-display:swap;src:url('./assets/fonts/atkinson-latin-regular.woff2') format('woff2')}
+@font-face{font-family:'Atkinson Hyperlegible';font-style:normal;font-weight:700;font-display:swap;src:url('./assets/fonts/atkinson-latin-bold.woff2') format('woff2')}
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -61,6 +66,8 @@
   --ui-accent-strong: #0d5f50;
   --ui-accent-soft: #e9f5f1;
   --ui-accent-border: #b4d8cb;
+  --ui-on-accent: #fff;
+  --ui-font-family: 'DM Sans', sans-serif;
   --ui-card-radius: 12px;
   --ui-control-radius: 8px;
   min-height: 100vh;
@@ -77,8 +84,8 @@
 }
 
 .app-shell.theme-rose {
-  --ui-accent: #bd647f;
-  --ui-accent-strong: #974a63;
+  --ui-accent: #a94e69;
+  --ui-accent-strong: #883b54;
   --ui-accent-soft: #faeef2;
   --ui-accent-border: #e4adc0;
 }
@@ -89,7 +96,7 @@
 .app-shell .brand-name,
 .app-shell .stat-copy strong {
   color: var(--ui-ink);
-  font-family: Manrope, sans-serif;
+  font-family: var(--ui-font-family);
 }
 
 .app-shell .topbar,
@@ -316,9 +323,9 @@
   --green: var(--ui-accent);
   --green-dark: var(--ui-accent-strong);
   --soft-green: var(--ui-accent-soft);
-  --ui-source-device: var(--ui-accent);
-  --ui-source-manual: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-ink));
-  --ui-source-simulator: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-muted));
+  --ui-source-device: #2563eb;
+  --ui-source-manual: #7c3aed;
+  --ui-source-simulator: #64748b;
   --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 22%, transparent);
   --ui-watch-highlight: color-mix(in srgb, var(--ui-accent) 45%, white);
 }
@@ -696,4 +703,708 @@
 
 .app-shell .heart-chart .chart-gridline {
   fill: none;
+}
+
+.app-shell[data-font="system-sans"] {
+  --ui-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.app-shell[data-font="dm-sans"] {
+  --ui-font-family: "DM Sans", sans-serif;
+}
+
+.app-shell[data-font="pt-sans"] {
+  --ui-font-family: "PT Sans", sans-serif;
+}
+
+.app-shell[data-font="atkinson"] {
+  --ui-font-family: "Atkinson Hyperlegible", sans-serif;
+}
+
+.app-shell.theme-rafiki {
+  --ui-accent: #167c68;
+  --ui-accent-strong: #0d5f50;
+  --ui-accent-soft: #e9f5f1;
+  --ui-accent-border: #b4d8cb;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-ocean {
+  --ui-accent: #197ba8;
+  --ui-accent-strong: #125f85;
+  --ui-accent-soft: #e8f4f8;
+  --ui-accent-border: #94c8dc;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-rose {
+  --ui-accent: #a94e69;
+  --ui-accent-strong: #883b54;
+  --ui-accent-soft: #faeef2;
+  --ui-accent-border: #e4adc0;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-violet {
+  --ui-accent: #6547a5;
+  --ui-accent-strong: #52368a;
+  --ui-accent-soft: #f1edfa;
+  --ui-accent-border: #c9b9e8;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-forest {
+  --ui-accent: #34734b;
+  --ui-accent-strong: #285c3b;
+  --ui-accent-soft: #edf6ef;
+  --ui-accent-border: #afd1b7;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-amber {
+  --ui-accent: #8c5b0a;
+  --ui-accent-strong: #704800;
+  --ui-accent-soft: #fff4dc;
+  --ui-accent-border: #e5c27e;
+  --ui-on-accent: #fff;
+}
+
+.app-shell.theme-slate {
+  --ui-accent: #4c596a;
+  --ui-accent-strong: #394454;
+  --ui-accent-soft: #eef1f5;
+  --ui-accent-border: #bec8d3;
+  --ui-on-accent: #fff;
+}
+
+.app-shell .brand-name {
+  font-family: Manrope, sans-serif;
+}
+
+.app-shell h1,
+.app-shell h2,
+.app-shell h3,
+.app-shell .stat-copy strong,
+.app-shell .measurement-summary strong,
+.app-shell .watch-time,
+.app-shell .watch-heart strong,
+.app-shell .watch-alert strong,
+.app-shell .countdown-chip,
+.app-shell .control-value,
+.app-shell .phone-content > strong,
+.app-shell .companion-brand,
+.app-shell .health-reading strong,
+.app-shell .exercise-summary strong,
+.app-shell .device-visual strong,
+.app-shell .profile-page-heading h1,
+.app-shell .profile-section-heading h2 {
+  font-family: var(--ui-font-family);
+}
+
+.app-shell .button-primary,
+.app-shell .brand-mark {
+  color: var(--ui-on-accent);
+}
+
+.app-shell.theme-ocean .nav-item.active,
+.app-shell.theme-ocean .health-range-tabs button.selected,
+.app-shell.theme-ocean .health-link-button,
+.app-shell.theme-ocean .health-back-button,
+.app-shell.theme-rose .nav-item.active,
+.app-shell.theme-rose .health-range-tabs button.selected,
+.app-shell.theme-rose .health-link-button,
+.app-shell.theme-rose .health-back-button {
+  color: var(--ui-accent-strong);
+}
+
+.app-shell.theme-ocean .nav-item.active,
+.app-shell.theme-ocean .health-range-tabs button.selected,
+.app-shell.theme-rose .nav-item.active,
+.app-shell.theme-rose .health-range-tabs button.selected {
+  background-color: var(--ui-accent-soft);
+}
+
+.app-shell[data-effective-mode="dark"] {
+  color-scheme: dark;
+  --ui-page: #0d1218;
+  --ui-surface: #151c24;
+  --ui-surface-muted: #1e2833;
+  --ui-ink: #edf3f7;
+  --ui-muted: #a7b3bd;
+  --ui-border: #303c47;
+  --ui-source-device: #60a5fa;
+  --ui-source-manual: #c084fc;
+  --ui-source-simulator: #cbd5e1;
+  --ui-focus-ring: color-mix(in srgb, var(--ui-accent) 35%, transparent);
+  --ui-watch-highlight: color-mix(in srgb, var(--ui-accent) 55%, white);
+}
+
+.app-shell[data-effective-mode="dark"].theme-rafiki {
+  --ui-accent: #61d3b0;
+  --ui-accent-strong: #8be6cc;
+  --ui-accent-soft: #18372f;
+  --ui-accent-border: #386b5b;
+  --ui-on-accent: #08251f;
+}
+
+.app-shell[data-effective-mode="dark"].theme-ocean {
+  --ui-accent: #65c7f0;
+  --ui-accent-strong: #8ad8f5;
+  --ui-accent-soft: #142f3c;
+  --ui-accent-border: #3e7188;
+  --ui-on-accent: #082331;
+}
+
+.app-shell[data-effective-mode="dark"].theme-rose {
+  --ui-accent: #f08baa;
+  --ui-accent-strong: #f5aac0;
+  --ui-accent-soft: #3b202b;
+  --ui-accent-border: #805064;
+  --ui-on-accent: #35151f;
+}
+
+.app-shell[data-effective-mode="dark"].theme-violet {
+  --ui-accent: #b9a5ff;
+  --ui-accent-strong: #cdc0ff;
+  --ui-accent-soft: #2a2340;
+  --ui-accent-border: #66578c;
+  --ui-on-accent: #21183a;
+}
+
+.app-shell[data-effective-mode="dark"].theme-forest {
+  --ui-accent: #7ed59a;
+  --ui-accent-strong: #a0e4b3;
+  --ui-accent-soft: #1b3424;
+  --ui-accent-border: #456b4e;
+  --ui-on-accent: #102619;
+}
+
+.app-shell[data-effective-mode="dark"].theme-amber {
+  --ui-accent: #f0bd65;
+  --ui-accent-strong: #f6ce8b;
+  --ui-accent-soft: #392d19;
+  --ui-accent-border: #78613b;
+  --ui-on-accent: #2e210d;
+}
+
+.app-shell[data-effective-mode="dark"].theme-slate {
+  --ui-accent: #adbdcf;
+  --ui-accent-strong: #cbd5e1;
+  --ui-accent-soft: #252d38;
+  --ui-accent-border: #576474;
+  --ui-on-accent: #202936;
+}
+
+.app-shell[data-effective-mode="dark"],
+.app-shell[data-effective-mode="dark"] .workspace {
+  background-color: var(--ui-page);
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .topbar,
+.app-shell[data-effective-mode="dark"] .sidebar,
+.app-shell[data-effective-mode="dark"] .stat-card,
+.app-shell[data-effective-mode="dark"] .panel,
+.app-shell[data-effective-mode="dark"] .health-panel,
+.app-shell[data-effective-mode="dark"] .metric-card,
+.app-shell[data-effective-mode="dark"] .date-chip,
+.app-shell[data-effective-mode="dark"] .icon-button,
+.app-shell[data-effective-mode="dark"] .scenario-button,
+.app-shell[data-effective-mode="dark"] .choice-button,
+.app-shell[data-effective-mode="dark"] .profile-theme-option,
+.app-shell[data-effective-mode="dark"] .health-modal,
+.app-shell[data-effective-mode="dark"] .health-calendar-popover,
+.app-shell[data-effective-mode="dark"] .profile-section,
+.app-shell[data-effective-mode="dark"] .profile-data-action,
+.app-shell[data-effective-mode="dark"] .health-calendar-control,
+.app-shell[data-effective-mode="dark"] .health-today-button,
+.app-shell[data-effective-mode="dark"] .water-actions button,
+.app-shell[data-effective-mode="dark"] .record-period-button {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface);
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .sidebar-bottom,
+.app-shell[data-effective-mode="dark"] .assessment-box,
+.app-shell[data-effective-mode="dark"] .profile-goal-grid label,
+.app-shell[data-effective-mode="dark"] .health-range-tabs,
+.app-shell[data-effective-mode="dark"] .health-calendar-heading,
+.app-shell[data-effective-mode="dark"] .health-calendar-popover,
+.app-shell[data-effective-mode="dark"] .profile-data-warning {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface-muted);
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-page,
+.app-shell[data-effective-mode="dark"] .health-page,
+.app-shell[data-effective-mode="dark"] .main-content,
+.app-shell[data-effective-mode="dark"] .profile-section-heading h2,
+.app-shell[data-effective-mode="dark"] .profile-detail strong,
+.app-shell[data-effective-mode="dark"] .event-row-copy strong,
+.app-shell[data-effective-mode="dark"] .scenario-button strong,
+.app-shell[data-effective-mode="dark"] .profile-data-action strong,
+.app-shell[data-effective-mode="dark"] .profile-goal-grid label>span,
+.app-shell[data-effective-mode="dark"] .profile-input-grid label,
+.app-shell[data-effective-mode="dark"] .appearance-setting,
+.app-shell[data-effective-mode="dark"] .appearance-palette-field legend {
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .sidebar-label,
+.app-shell[data-effective-mode="dark"] .eyebrow,
+.app-shell[data-effective-mode="dark"] .page-heading p,
+.app-shell[data-effective-mode="dark"] .profile-page-heading p,
+.app-shell[data-effective-mode="dark"] .profile-section-heading p,
+.app-shell[data-effective-mode="dark"] .profile-goal-note,
+.app-shell[data-effective-mode="dark"] .profile-form-actions>span,
+.app-shell[data-effective-mode="dark"] .stat-copy span,
+.app-shell[data-effective-mode="dark"] .stat-copy small,
+.app-shell[data-effective-mode="dark"] .mini-event p,
+.app-shell[data-effective-mode="dark"] .mini-event small,
+.app-shell[data-effective-mode="dark"] .event-row-copy p,
+.app-shell[data-effective-mode="dark"] .event-row time,
+.app-shell[data-effective-mode="dark"] .panel-intro,
+.app-shell[data-effective-mode="dark"] .helper-note,
+.app-shell[data-effective-mode="dark"] .range-labels,
+.app-shell[data-effective-mode="dark"] .profile-data-action small,
+.app-shell[data-effective-mode="dark"] .profile-data-warning {
+  color: var(--ui-muted);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-input-grid input,
+.app-shell[data-effective-mode="dark"] .profile-input-grid select,
+.app-shell[data-effective-mode="dark"] .profile-input-grid textarea,
+.app-shell[data-effective-mode="dark"] .profile-goal-grid input,
+.app-shell[data-effective-mode="dark"] .appearance-setting select {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface-muted);
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-input-grid input::placeholder,
+.app-shell[data-effective-mode="dark"] .profile-input-grid textarea::placeholder {
+  color: var(--ui-muted);
+}
+
+.app-shell[data-effective-mode="dark"] .button-primary,
+.app-shell[data-effective-mode="dark"] .brand-mark {
+  background-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+
+.app-shell[data-effective-mode="dark"] .nav-item.active,
+.app-shell[data-effective-mode="dark"] .choice-button.selected,
+.app-shell[data-effective-mode="dark"] .health-range-tabs button.selected,
+.app-shell[data-effective-mode="dark"] .profile-theme-option.selected,
+.app-shell[data-effective-mode="dark"] .simulation-toggle.is-on,
+.app-shell[data-effective-mode="dark"] .watch-face-picker .choice-button.selected {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-theme-option>svg,
+.app-shell[data-effective-mode="dark"] .health-theme-control svg,
+.app-shell[data-effective-mode="dark"] .profile-subsection-heading svg,
+.app-shell[data-effective-mode="dark"] .health-link-button,
+.app-shell[data-effective-mode="dark"] .health-back-button,
+.app-shell[data-effective-mode="dark"] .text-button,
+.app-shell[data-effective-mode="dark"] .profile-data-action {
+  color: var(--ui-accent-strong);
+}
+
+.app-shell[data-effective-mode="dark"] .chart-gridline,
+.app-shell[data-effective-mode="dark"] .health-section-heading,
+.app-shell[data-effective-mode="dark"] .profile-subsection-heading,
+.app-shell[data-effective-mode="dark"] .event-row,
+.app-shell[data-effective-mode="dark"] .profile-form-actions,
+.app-shell[data-effective-mode="dark"] .measurement-summary,
+.app-shell[data-effective-mode="dark"] .health-footer,
+.app-shell[data-effective-mode="dark"] .device-manage,
+.app-shell[data-effective-mode="dark"] .companion-dashboard-header {
+  border-color: var(--ui-border);
+  stroke: var(--ui-border);
+}
+
+.app-shell[data-effective-mode="dark"] .health-bar-track,
+.app-shell[data-effective-mode="dark"] .metric-progress,
+.app-shell[data-effective-mode="dark"] .exercise-progress,
+.app-shell[data-effective-mode="dark"] .device-battery-track {
+  background-color: var(--ui-border);
+}
+
+.app-shell[data-effective-mode="dark"] .health-bars .health-bar-track span {
+  filter: brightness(1.15);
+}
+
+.app-shell[data-effective-mode="dark"] .heart-chart .chart-gridline {
+  fill: none;
+}
+
+.app-shell[data-effective-mode="dark"] .alert-banner {
+  border-color: #78613b;
+  background-color: #392d19;
+  color: #f6ce8b;
+}
+
+.app-shell[data-effective-mode="dark"] .alert-banner-copy span {
+  color: #dfc99e;
+}
+
+.app-shell[data-effective-mode="dark"] .alert-critical {
+  border-color: #844b53;
+  background-color: #3b2027;
+  color: #f3a0a5;
+}
+
+.app-shell[data-effective-mode="dark"] .alert-critical .alert-banner-copy span {
+  color: #e5b9bc;
+}
+
+.app-shell[data-effective-mode="dark"] .simulation-tag,
+.app-shell[data-effective-mode="dark"] .prototype-pill {
+  border-color: #78613b;
+  background-color: #392d19;
+  color: #f6ce8b;
+}
+
+.app-shell[data-effective-mode="dark"] .stat-icon.rose,
+.app-shell[data-effective-mode="dark"] .scenario-icon.danger,
+.app-shell[data-effective-mode="dark"] .event-marker.danger {
+  background-color: #3b2027;
+  color: #f3a0a5;
+}
+
+.app-shell[data-effective-mode="dark"] .stat-icon.blue,
+.app-shell[data-effective-mode="dark"] .scenario-icon.exercise,
+.app-shell[data-effective-mode="dark"] .event-marker.info {
+  background-color: #1b2d40;
+  color: #91c9f8;
+}
+
+.app-shell[data-effective-mode="dark"] .stat-icon.green,
+.app-shell[data-effective-mode="dark"] .scenario-icon.calm,
+.app-shell[data-effective-mode="dark"] .event-marker {
+  background-color: #19362d;
+  color: #8be6cc;
+}
+
+.app-shell[data-effective-mode="dark"] .stat-icon.amber {
+  background-color: #392d19;
+  color: #f6ce8b;
+}
+
+.app-shell[data-effective-mode="dark"] .stat-icon.violet {
+  background-color: #2a2340;
+  color: #cdc0ff;
+}
+
+.app-shell[data-effective-mode="dark"] .profile-theme-option:hover,
+.app-shell[data-effective-mode="dark"] .metric-card:hover,
+.app-shell[data-effective-mode="dark"] .scenario-button:hover {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-surface-muted);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-theme-option.selected:hover,
+.app-shell[data-effective-mode="dark"] .choice-button.selected:hover {
+  background-color: var(--ui-accent-soft);
+}
+
+.app-shell[data-effective-mode="dark"] .watch-lab-preview {
+  background: var(--ui-surface);
+}
+
+.app-shell[data-effective-mode="dark"] .health-theme-control,
+.app-shell[data-effective-mode="dark"] .health-theme-control select {
+  color: var(--ui-ink);
+}
+
+.app-shell[data-effective-mode="dark"] .profile-data-warning {
+  border: 1px solid var(--ui-border);
+}
+
+.appearance-controls {
+  display: grid;
+  gap: 16px;
+}
+
+.appearance-setting {
+  display: grid;
+  gap: 7px;
+  color: var(--ui-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.appearance-setting select {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font: inherit;
+}
+
+.appearance-setting select:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.appearance-palette-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.appearance-palette-field legend {
+  margin-bottom: 8px;
+  color: var(--ui-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.appearance-section .profile-theme-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.appearance-section .profile-theme-option {
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 10px;
+}
+
+.appearance-section .profile-theme-swatch {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+}
+
+.appearance-section .profile-theme-swatch i {
+  width: 9px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+@media(max-width:390px) {
+  .appearance-section .profile-theme-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.app-shell {
+  font-family: var(--ui-font-family);
+}
+
+.app-shell .chart-axis-label {
+  font-family: var(--ui-font-family);
+}
+
+.app-shell .health-page-heading {
+  margin-bottom: 16px;
+  padding: 21px 23px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-card-radius);
+  background: color-mix(in srgb, var(--ui-accent-soft) 46%, var(--ui-surface));
+}
+
+.app-shell .health-page-heading h1 {
+  font-size: clamp(26px, 2.4vw, 34px);
+}
+
+.app-shell .health-summary-strip {
+  margin-bottom: 12px;
+  border-radius: var(--ui-card-radius);
+}
+
+.app-shell .health-wellness-note {
+  margin-top: -3px;
+  padding-block: 8px;
+  border-color: var(--ui-border);
+  background: var(--ui-surface-muted);
+}
+
+.app-shell .health-wellness-note .summary-indicator {
+  width: 27px;
+  height: 27px;
+}
+
+.app-shell .metric-card-featured {
+  grid-column: span 2;
+  grid-row: span 2;
+  min-height: 258px;
+  padding: 20px;
+  border-color: var(--ui-accent-border);
+  border-radius: var(--ui-card-radius);
+  background: color-mix(in srgb, var(--ui-accent-soft) 62%, var(--ui-surface));
+}
+
+.app-shell .metric-card-featured .metric-card-main {
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+}
+
+.app-shell .metric-card-featured .metric-card-value {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  font-size: clamp(32px, 3.2vw, 44px);
+  text-align: left;
+}
+
+.app-shell .metric-card-featured .metric-card-trend {
+  flex: 1;
+  min-height: 58px;
+  align-items: flex-end;
+  padding-left: 51px;
+}
+
+.app-shell .metric-card-featured .metric-sparkline {
+  height: 52px;
+}
+
+.app-shell .metric-card-featured .metric-progress-wrap {
+  width: min(185px, 42%);
+}
+
+.app-shell .nav-item.active,
+.app-shell .choice-button.selected,
+.app-shell .health-range-tabs button.selected,
+.app-shell .profile-theme-option.selected,
+.app-shell .simulation-toggle.is-on {
+  border-color: var(--ui-accent-border);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-strong);
+}
+
+.app-shell .nav-item.active {
+  font-weight: 700;
+}
+
+.app-shell .metric-card {
+  min-height: 150px;
+  padding: 15px;
+  border-top: 3px solid var(--metric-accent);
+  border-radius: var(--ui-card-radius);
+  background-color: color-mix(in srgb, var(--metric-accent) 9%, var(--ui-surface));
+}
+
+.app-shell .metric-card-main {
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+}
+
+.app-shell .metric-card .metric-card-value {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  font-size: 26px;
+  text-align: left;
+}
+
+.app-shell .metric-card-trend {
+  justify-content: space-between;
+  min-height: 40px;
+  padding-left: 0;
+}
+
+.app-shell .metric-sparkline {
+  height: 35px;
+}
+
+.app-shell .metric-progress-wrap {
+  width: min(150px, 40%);
+}
+
+.app-shell .metric-card-featured {
+  min-height: 272px;
+  padding: 20px;
+  background-color: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-surface));
+}
+
+.app-shell .metric-card-featured .metric-card-value {
+  font-size: clamp(36px, 3.5vw, 48px);
+}
+
+.app-shell .metric-card-featured .metric-card-trend {
+  min-height: 62px;
+}
+
+.app-shell .metric-card-featured .metric-sparkline {
+  height: 54px;
+}
+
+.app-shell .secondary-metric-grid .metric-card-compact {
+  min-height: 126px;
+}
+
+.app-shell .secondary-metric-grid .metric-card-value {
+  font-size: 20px;
+}
+
+.app-shell[data-effective-mode="dark"] .metric-card {
+  border-top-color: var(--metric-accent);
+  background-color: color-mix(in srgb, var(--metric-accent) 13%, var(--ui-surface));
+}
+
+.app-shell[data-effective-mode="dark"] .metric-card-featured {
+  border-color: var(--ui-accent-border);
+  border-top-color: var(--ui-accent);
+  background-color: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-surface));
+}
+
+@media (max-width: 1050px) {
+  .app-shell .metric-card-grid:not(.secondary-metric-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-shell .metric-card-featured {
+    grid-row: auto;
+    min-height: 215px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell .health-page-heading {
+    padding: 17px;
+  }
+
+  .app-shell .metric-card-featured {
+    grid-column: 1 / -1;
+    min-height: 184px;
+    padding: 15px;
+  }
+
+  .app-shell .metric-card {
+    min-height: 126px;
+  }
+
+  .app-shell .metric-card .metric-card-value {
+    font-size: 23px;
+  }
+
+  .app-shell .metric-card-featured .metric-card-value {
+    font-size: clamp(30px, 8vw, 38px);
+  }
+
+  .app-shell .metric-card-featured .metric-card-trend {
+    min-height: 39px;
+  }
+
+  .app-shell .metric-card-featured .metric-sparkline {
+    height: 35px;
+  }
 }
